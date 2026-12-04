@@ -1,0 +1,50 @@
+# Pixel Drone Racer
+
+Prototyp eines Retro-Pixel-Art-3D-Drohnenrennspiels, **ganz ohne Polygone**.
+
+![Screenshot](docs/fpv.png)
+
+## Starten
+
+Keine Abhängigkeiten, kein Build. Einfach `index.html` im Browser öffnen
+(oder `python3 -m http.server` und dann http://localhost:8000).
+
+## Steuerung
+
+| Taste | Funktion |
+|---|---|
+| W / S | Gas (Schub) |
+| A / D | Gieren (Yaw) |
+| Pfeil hoch/runter | Nicken (Pitch → vorwärts/rückwärts) |
+| Pfeil links/rechts | Rollen (seitwärts) |
+| C | Kamera: FPV ↔ Verfolgerkamera |
+| R | Rennen neu starten |
+| M | Sound an/aus |
+
+Gamepad (Mode 2): linker Stick Gas/Yaw, rechter Stick Pitch/Roll, Start = Los.
+
+Ziel: 3 Runden durch 12 Gates (das nächste Gate blinkt gelb). Die beste Runde wird lokal gespeichert.
+
+## Wie geht 3D ohne Polygone?
+
+* **Voxel-Space-Rendering:** Die Welt ist eine 512×512 Heightmap plus Colormap.
+  Für jede der 320 Bildschirmspalten wird ein Strahl von vorn nach hinten
+  durch die Heightmap geschickt, und jede Höhe wird als vertikaler Pixelstreifen
+  gezeichnet (Y-Buffer-Verdeckung). Rollen = Scherung pro Spalte, Nicken = Horizont-Offset.
+* **Prozedurale Welt:** Tileable fBm-Value-Noise und Ridge-Noise; die Rennstrecke ist ein
+  geschlossener Catmull-Rom-Spline, der als Schlucht/Damm in das Terrain „gefräst“ wird.
+  Voxel-Bäume, Wasser, Fels, Schnee.
+* **Pixel-Look:** 320×180 Renderauflösung, feste Farbpaletten mit Bayer-Dithering,
+  gestufter, gedithrter Nebel und eine Wolkentextur am Himmel.
+* **Gates & Drohne:** Die Ringe werden Punkt für Punkt projiziert und mit einem
+  Pro-Pixel-Tiefenpuffer gegen das Terrain getestet; die Drohne in der Verfolgerkamera ist ein Pixel-Sprite.
+* **Flugmodell:** Arcade-„Angle Mode“ mit Höhenassistenz, Drag und Terrainkollision.
+
+Alles steckt in `src/main.js` (~650 Zeilen, Vanilla JS, Canvas 2D).
+
+## Ideen für danach
+
+* Mehrere Strecken / Seeds, Ghost der besten Runde
+* Acro-Modus für echte FPV-Steuerung
+* Boost-Ringe, Gegner-Drohnen, Partikel (Staub bei Bodennähe)
+* Touch-Steuerung fürs Handy
