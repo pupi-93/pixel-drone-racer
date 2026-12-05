@@ -21,6 +21,8 @@ Keine Abhängigkeiten, kein Build. Einfach `index.html` im Browser öffnen
 | R | Rennen neu starten |
 | M | Sound an/aus |
 
+**Handy/Tablet (quer halten):** linke Bildschirmhälfte = Stick für Gas/Yaw, rechte Hälfte = Stick für Pitch/Roll (Stick entsteht dort, wo du den Finger aufsetzt). Buttons CAM und RST oben rechts.
+
 Gamepad (Mode 2): linker Stick Gas/Yaw, rechter Stick Pitch/Roll, Start = Los.
 
 Ziel: 3 Runden durch 12 Gates (das nächste Gate blinkt gelb). Die beste Runde wird lokal gespeichert.

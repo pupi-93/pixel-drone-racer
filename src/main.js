@@ -444,6 +444,10 @@ function drawHud(cam, drone, race, time) {
   const spd = Math.hypot(drone.vx, drone.vy, drone.vz) * 3.6;
   const gz = hmap[((Math.floor(drone.y) & MASK) << SHIFT) | (Math.floor(drone.x) & MASK)];
 
+  if (touch.used && innerHeight > innerWidth) {
+    ditherRect(0, 0, W, 12, C_PANEL);
+    drawTextC('ROTATE YOUR PHONE TO LANDSCAPE', 4, C_YEL);
+  }
   if (race.phase === 'title') {
     ditherRect(0, 40, W, 92, C_PANEL);
     drawTextC('PIXEL DRONE RACER', 50, C_YEL, 3);
@@ -451,7 +455,8 @@ function drawHud(cam, drone, race, time) {
     drawTextC('W/S THROTTLE   A/D YAW', 88, C_WHITE);
     drawTextC('ARROWS PITCH + ROLL   C CAMERA', 96, C_WHITE);
     drawTextC('R RESTART   M SOUND   GAMEPAD OK', 104, C_WHITE);
-    if ((time * 2 | 0) & 1) drawTextC('PRESS ENTER OR SPACE', 118, C_YEL);
+    drawTextC('TOUCH: LEFT STICK THR/YAW  RIGHT STICK PITCH/ROLL', 111, C_CYAN);
+    if ((time * 2 | 0) & 1) drawTextC(touch.used ? 'TAP TO START' : 'PRESS ANY KEY OR CLICK', 118, C_YEL);
     return;
   }
 
@@ -465,6 +470,23 @@ function drawHud(cam, drone, race, time) {
   ditherRect(2, H - 20, 54, 18, C_PANEL);
   drawText(`SPD ${String(spd | 0).padStart(3, ' ')}`, 5, H - 17, C_WHITE);
   drawText(`ALT ${String(Math.max(0, drone.z - gz) | 0).padStart(3, ' ')}`, 5, H - 10, C_WHITE);
+
+  // touch controls
+  if (touch.used) {
+    for (const [b, t] of [[BTN_CAM, 'CAM'], [BTN_RST, 'RST']]) {
+      ditherRect(b.x, b.y, b.w, b.h, C_PANEL);
+      drawText(t, b.x + ((b.w - textW(t)) >> 1), b.y + 3, C_WHITE);
+    }
+    for (const id in touch.sticks) {
+      const st = touch.sticks[id];
+      for (let a = 0; a < 48; a++) {
+        const an = a / 48 * Math.PI * 2;
+        fillRect(Math.round(st.ox + Math.cos(an) * STICK_R), Math.round(st.oy + Math.sin(an) * STICK_R), 1, 1, C_WHITE);
+      }
+      const kx = st.ox + clamp(st.x - st.ox, -STICK_R, STICK_R), ky = st.oy + clamp(st.y - st.oy, -STICK_R, STICK_R);
+      fillRect(Math.round(kx) - 3, Math.round(ky) - 3, 7, 7, st.side === 'L' ? C_CYAN : C_YEL);
+    }
+  }
 
   // crosshair (fpv)
   if (race.cam === 'fpv') {
@@ -487,7 +509,7 @@ function drawHud(cam, drone, race, time) {
   }
 
   // minimap
-  const mx0 = W - 68, my0 = H - 68;
+  const mx0 = W - 68, my0 = touch.used ? 30 : H - 68;
   fillRect(mx0 - 1, my0 - 1, 66, 66, C_SHADOW);
   for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) buf[(my0 + y) * W + mx0 + x] = minimap[y * 64 + x];
   for (let i = 0; i < gates.length; i++) {
@@ -530,7 +552,39 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
-canvas.addEventListener('pointerdown', () => { canvas.focus(); onPress('Enter'); });
+
+// --- touch: left half = throttle/yaw stick, right half = pitch/roll stick
+const touch = { used: false, sticks: {} };   // pointerId -> {side, ox, oy, x, y}
+const STICK_R = 22;                          // in internal pixels
+const BTN_CAM = { x: W - 62, y: 16, w: 28, h: 11 }, BTN_RST = { x: W - 31, y: 16, w: 29, h: 11 };
+const inBtn = (b, x, y) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
+function toInternal(e) {
+  const r = canvas.getBoundingClientRect();
+  return [(e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H];
+}
+canvas.addEventListener('pointerdown', e => {
+  canvas.focus();
+  if (e.pointerType !== 'mouse') touch.used = true;
+  const [x, y] = toInternal(e);
+  if (race.phase === 'title') { onPress('Enter'); return; }
+  if (touch.used && inBtn(BTN_CAM, x, y)) { onPress('KeyC'); return; }
+  if (touch.used && inBtn(BTN_RST, x, y)) { onPress('KeyR'); return; }
+  if (race.phase === 'finished') { onPress('KeyR'); return; }
+  if (e.pointerType === 'mouse') return;
+  e.preventDefault();
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+  touch.sticks[e.pointerId] = { side: x < W / 2 ? 'L' : 'R', ox: x, oy: y, x, y };
+});
+canvas.addEventListener('pointermove', e => {
+  const st = touch.sticks[e.pointerId];
+  if (!st) return;
+  e.preventDefault();
+  [st.x, st.y] = toInternal(e);
+});
+const endTouch = e => { delete touch.sticks[e.pointerId]; };
+canvas.addEventListener('pointerup', endTouch);
+canvas.addEventListener('pointercancel', endTouch);
+canvas.addEventListener('contextmenu', e => e.preventDefault());
 
 function readInput() {
   const k = c => keys.has(c) ? 1 : 0;
@@ -538,6 +592,12 @@ function readInput() {
   input.yaw = k('KeyD') - k('KeyA');
   input.pitch = k('ArrowUp') - k('ArrowDown');
   input.roll = k('ArrowRight') - k('ArrowLeft');
+  for (const id in touch.sticks) {
+    const st = touch.sticks[id];
+    const dx = clamp((st.x - st.ox) / STICK_R, -1, 1), dy = clamp((st.y - st.oy) / STICK_R, -1, 1);
+    if (st.side === 'L') { input.yaw = dx; input.thr = -dy; }
+    else { input.roll = dx; input.pitch = -dy; }
+  }
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   for (const gp of pads) {
     if (!gp) continue;
@@ -610,7 +670,7 @@ function onPress(code) {
   if (code === 'KeyC') race.cam = race.cam === 'fpv' ? 'chase' : 'fpv';
   if (code === 'KeyM') muted = !muted;
   if (code === 'KeyR') { resetRace('countdown'); lastCount = 4; }
-  if ((code === 'Enter' || code === 'Space') && race.phase === 'title') { resetRace('countdown'); lastCount = 4; }
+  if (race.phase === 'title' && code !== 'KeyM' && code !== 'KeyC') { resetRace('countdown'); lastCount = 4; }
 }
 
 function message(text, col, t = 1.2) { race.msg = text; race.msgCol = col; race.msgT = t; }
