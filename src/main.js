@@ -558,6 +558,14 @@ const touch = { used: false, sticks: {} };   // pointerId -> {side, ox, oy, x, y
 const STICK_R = 22;                          // in internal pixels
 const BTN_CAM = { x: W - 62, y: 16, w: 28, h: 11 }, BTN_RST = { x: W - 31, y: 16, w: 29, h: 11 };
 const inBtn = (b, x, y) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
+function goFullscreen() {
+  // Android/desktop: fullscreen + landscape lock; iOS ignores this (use "Add to Home Screen")
+  const el = document.documentElement;
+  try {
+    const p = el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : null;
+    if (p && p.then) p.then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {})).catch(() => {});
+  } catch (e) { /* ignore */ }
+}
 function toInternal(e) {
   const r = canvas.getBoundingClientRect();
   return [(e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H];
@@ -566,7 +574,7 @@ canvas.addEventListener('pointerdown', e => {
   canvas.focus();
   if (e.pointerType !== 'mouse') touch.used = true;
   const [x, y] = toInternal(e);
-  if (race.phase === 'title') { onPress('Enter'); return; }
+  if (race.phase === 'title') { if (touch.used) goFullscreen(); onPress('Enter'); return; }
   if (touch.used && inBtn(BTN_CAM, x, y)) { onPress('KeyC'); return; }
   if (touch.used && inBtn(BTN_RST, x, y)) { onPress('KeyR'); return; }
   if (race.phase === 'finished') { onPress('KeyR'); return; }
