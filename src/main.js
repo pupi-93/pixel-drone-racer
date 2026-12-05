@@ -503,7 +503,7 @@ function drawHud(cam, drone, race, time) {
     drawTextC('W/S THROTTLE   A/D YAW', 88, C_WHITE);
     drawTextC('ARROWS PITCH + ROLL   C CAMERA', 96, C_WHITE);
     drawTextC('R RESTART  G GHOST  M SOUND  GAMEPAD OK', 104, C_WHITE);
-    drawTextC('TOUCH: LEFT STICK THR/YAW  RIGHT STICK PITCH/ROLL', 111, C_CYAN);
+    drawTextC('TOUCH: LEFT STICK UP/DOWN + ROLL  RIGHT STICK PITCH + TURN', 111, C_CYAN);
     if ((time * 2 | 0) & 1) drawTextC(touch.used ? 'TAP TO START' : 'PRESS ANY KEY OR CLICK', 118, C_YEL);
     return;
   }
@@ -656,8 +656,9 @@ function readInput() {
   for (const id in touch.sticks) {
     const st = touch.sticks[id];
     const dx = clamp((st.x - st.ox) / STICK_R, -1, 1), dy = clamp((st.y - st.oy) / STICK_R, -1, 1);
-    if (st.side === 'L') { input.yaw = dx; input.thr = -dy; }
-    else { input.roll = dx; input.pitch = -dy; }
+    // left: up/down = climb/sink, left/right = roll | right: up/down = pitch, left/right = turn (yaw)
+    if (st.side === 'L') { input.roll = dx; input.thr = -dy; }
+    else { input.yaw = dx; input.pitch = -dy; }
   }
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   for (const gp of pads) {

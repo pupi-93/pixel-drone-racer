@@ -33,7 +33,7 @@ Jeder Push auf `main` deployt automatisch über GitHub Actions
 | G | Ghost an/aus |
 | M | Sound an/aus |
 
-**Handy/Tablet (quer halten):** linke Bildschirmhälfte = Stick für Gas/Yaw, rechte Hälfte = Stick für Pitch/Roll (Stick entsteht dort, wo du den Finger aufsetzt). Buttons CAM und RST oben rechts.
+**Handy/Tablet (quer halten):** linker Stick hoch/runter = steigen/sinken, links/rechts = seitlich neigen; rechter Stick hoch/runter = nach vorne/hinten neigen, links/rechts = Drohne drehen (Stick entsteht dort, wo du den Finger aufsetzt). Buttons CAM und RST oben rechts.
 
 Gamepad (Mode 2): linker Stick Gas/Yaw, rechter Stick Pitch/Roll, Start = Los.
 
