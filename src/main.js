@@ -224,30 +224,61 @@ const ctx = canvas.getContext('2d');
 const img = ctx.createImageData(W, H);
 const buf = new Uint32Array(img.data.buffer);
 const depth = new Float32Array(W * H);
+// off-screen render target: the scene is rendered un-rolled, slightly larger than the
+// screen, then rotated pixel-by-pixel onto the screen (true camera roll, no shearing)
+const RS = Math.ceil(Math.hypot(W, H)) + 4;          // stride / max size
+const rbuf = new Uint32Array(RS * RS);
+const rdepth = new Float32Array(RS * RS);
+let RW = W, RH = H;
+
+function setRenderSize(roll) {
+  const c = Math.abs(Math.cos(roll)), s = Math.abs(Math.sin(roll));
+  RW = Math.min(RS, Math.ceil(W * c + H * s) + 2) & ~1;
+  RH = Math.min(RS, Math.ceil(W * s + H * c) + 2) & ~1;
+}
+
+function compose(roll) {
+  const c = Math.cos(roll), s = Math.sin(roll);
+  const hx = RW / 2, hy = RH / 2;
+  for (let y = 0; y < H; y++) {
+    const dy = y - H / 2 + 0.5;
+    let sx = hx + (-W / 2 + 0.5) * c - dy * s, sy = hy + (-W / 2 + 0.5) * s + dy * c;
+    let o = y * W;
+    for (let x = 0; x < W; x++, o++, sx += c, sy += s) {
+      const ix = sx | 0, iy = sy | 0;
+      buf[o] = (ix >= 0 && iy >= 0 && ix < RW && iy < RH) ? rbuf[iy * RS + ix] : FOG;
+    }
+  }
+}
+// render-space point -> screen point
+function toScreen(px, py, roll) {
+  const c = Math.cos(roll), s = Math.sin(roll), dx = px - RW / 2, dy = py - RH / 2;
+  return [W / 2 + dx * c + dy * s, H / 2 - dx * s + dy * c];
+}
 
 // ------------------------------------------------------------ terrain + sky
 function render(cam) {
   const cx = cam.x, cy = cam.y, cz = cam.z;
   const fx = Math.cos(cam.yaw), fy = Math.sin(cam.yaw), rx = -fy, ry = fx;
-  const horizon = H / 2 + Math.tan(cam.pitch) * FOCAL;
-  const slope = Math.tan(cam.roll);
+  const horizon = RH / 2 + Math.tan(cam.pitch) * FOCAL;
+  const slope = 0;   // roll is applied later as a real image rotation (compose)
   cam.fx = fx; cam.fy = fy; cam.rx = rx; cam.ry = ry; cam.horizon = horizon; cam.slope = slope;
 
   // sun on screen
   let sunX = -999, sunY = -999, sunR = 0;
   const sdx = Math.cos(SUN_YAW), sdy = Math.sin(SUN_YAW), sd = sdx * fx + sdy * fy;
   if (sd > 0.05) {
-    sunX = W / 2 + (sdx * rx + sdy * ry) / sd * FOCAL;
-    sunY = horizon - (sunX - W / 2) * slope - Math.tan(SUN_EL) * FOCAL / sd;
+    sunX = RW / 2 + (sdx * rx + sdy * ry) / sd * FOCAL;
+    sunY = horizon - (sunX - RW / 2) * slope - Math.tan(SUN_EL) * FOCAL / sd;
     sunR = 9;
   }
 
-  for (let x = 0; x < W; x++) {
-    const off = x - W / 2, u = off / FOCAL;
+  for (let x = 0; x < RW; x++) {
+    const off = x - RW / 2, u = off / FOCAL;
     const dx = fx + rx * u, dy = fy + ry * u;
     const hz = horizon - off * slope;
     const bx = x & 3;
-    let ybuf = H, z = 1, dz = 0.15;
+    let ybuf = RH, z = 1, dz = 0.15;
     while (z < MAXD) {
       const px = Math.floor(cx + dx * z), py = Math.floor(cy + dy * z);
       const idx = ((py & MASK) << SHIFT) | (px & MASK);
@@ -258,9 +289,9 @@ function render(cam) {
         for (let y = top; y < ybuf; y++) {
           let lv = (fl + BAYER[((y & 3) << 2) | bx]) | 0;
           if (lv > FOG_LEVELS - 1) lv = FOG_LEVELS - 1;
-          const p = y * W + x;
-          buf[p] = cmapFog[lv * MAPSZ + idx];
-          depth[p] = z;
+          const p = y * RS + x;
+          rbuf[p] = cmapFog[lv * MAPSZ + idx];
+          rdepth[p] = z;
         }
         ybuf = top;
         if (ybuf <= 0) break;
@@ -272,10 +303,10 @@ function render(cam) {
       const az = cam.yaw + Math.atan(u);
       const cu = Math.floor(az / (Math.PI * 2) * CLOUD_W * 2) & (CLOUD_W - 1);
       for (let y = 0; y < ybuf; y++) {
-        const p = y * W + x;
-        depth[p] = 1e9;
+        const p = y * RS + x;
+        rdepth[p] = 1e9;
         const e = hz - y;
-        if (e < 0) { buf[p] = FOG; continue; }
+        if (e < 0) { rbuf[p] = FOG; continue; }
         let si = (e / H * SKY.length * 1.1 + BAYER[((y & 3) << 2) | bx]) | 0;
         if (si > SKY.length - 1) si = SKY.length - 1;
         let col = SKY[si];
@@ -285,7 +316,7 @@ function render(cam) {
         }
         const cv = Math.floor(e / (H * 0.55) * CLOUD_H);
         if (cv < CLOUD_H) { const c = clouds[cv * CLOUD_W + cu]; if (c) col = c; }
-        buf[p] = col;
+        rbuf[p] = col;
       }
     }
   }
@@ -295,19 +326,19 @@ function project(cam, wx, wy, wz) {
   const relx = wrapD(wx - cam.x), rely = wrapD(wy - cam.y);
   const d = relx * cam.fx + rely * cam.fy;
   if (d < 0.5) return null;
-  const sx = W / 2 + (relx * cam.rx + rely * cam.ry) / d * FOCAL;
-  const sy = cam.horizon - (sx - W / 2) * cam.slope + (cam.z - wz) * FOCAL / d;
+  const sx = RW / 2 + (relx * cam.rx + rely * cam.ry) / d * FOCAL;
+  const sy = cam.horizon - (sx - RW / 2) * cam.slope + (cam.z - wz) * FOCAL / d;
   return [sx, sy, d];
 }
 
 function plot(sx, sy, d, size, col) {
   const x0 = Math.round(sx - size / 2), y0 = Math.round(sy - size / 2);
   for (let y = y0; y < y0 + size; y++) {
-    if (y < 0 || y >= H) continue;
+    if (y < 0 || y >= RH) continue;
     for (let x = x0; x < x0 + size; x++) {
-      if (x < 0 || x >= W) continue;
-      const p = y * W + x;
-      if (d < depth[p]) { buf[p] = col; depth[p] = d; }
+      if (x < 0 || x >= RW) continue;
+      const p = y * RS + x;
+      if (d < rdepth[p]) { rbuf[p] = col; rdepth[p] = d; }
     }
   }
 }
@@ -388,11 +419,11 @@ function drawShadow(cam, drone) {
   const rw = Math.max(2, 14 - alt * 0.15) * 8 / pr[2], rh = rw * 0.4;
   const col = packHex('#1a1222');
   for (let y = Math.floor(pr[1] - rh); y <= pr[1] + rh; y++) for (let x = Math.floor(pr[0] - rw); x <= pr[0] + rw; x++) {
-    if (x < 0 || y < 0 || x >= W || y >= H || ((x + y) & 1)) continue;
+    if (x < 0 || y < 0 || x >= RW || y >= RH || ((x + y) & 1)) continue;
     const ex = (x - pr[0]) / rw, ey = (y - pr[1]) / rh;
     if (ex * ex + ey * ey > 1) continue;
-    const p = y * W + x;
-    if (Math.abs(depth[p] - pr[2]) < 6) buf[p] = col;
+    const p = y * RS + x;
+    if (Math.abs(rdepth[p] - pr[2]) < 6) rbuf[p] = col;
   }
 }
 
@@ -779,7 +810,7 @@ function camera(time) {
   const shake = race.flash > 0 ? race.flash * 0.08 : 0;
   const sh = () => (Math.random() - 0.5) * shake;
   if (race.cam === 'fpv' || race.phase === 'title') {
-    return { x: drone.x, y: drone.y, z: drone.z + 0.3, yaw: drone.yaw + sh(), pitch: 0.15 - drone.pitch * 0.6 + sh(), roll: drone.roll + sh() };
+    return { x: drone.x, y: drone.y, z: drone.z + 0.3, yaw: drone.yaw + sh(), pitch: 0.12 - drone.pitch * 0.35 + sh(), roll: drone.roll * 0.8 + sh() };
   }
   // smooth chase camera
   let dy = drone.yaw - chase.yaw;
@@ -801,12 +832,15 @@ function frame(now) {
   last = now; clock += dt;
   update(dt, clock);
   const cam = camera(clock);
+  setRenderSize(cam.roll);
   render(cam);
   drawGates(cam, race, clock);
-  if (race.cam === 'chase' && race.phase !== 'title') {
-    drawShadow(cam, drone);
+  const chaseView = race.cam === 'chase' && race.phase !== 'title';
+  if (chaseView) drawShadow(cam, drone);
+  compose(cam.roll);
+  if (chaseView) {
     const pr = project(cam, drone.x, drone.y, drone.z);
-    if (pr) drawDroneSprite(pr[0], pr[1], drone.roll * 0.75, clock);
+    if (pr) { const [sx, sy] = toScreen(pr[0], pr[1], cam.roll); drawDroneSprite(sx, sy, drone.roll * 0.75 - cam.roll, clock); }
   }
   drawHud(cam, drone, race, clock);
   ctx.putImageData(img, 0, 0);
