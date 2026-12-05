@@ -22,20 +22,28 @@ Jeder Push auf `main` deployt automatisch über GitHub Actions
 
 ## Steuerung
 
-| Taste | Funktion |
+Wie bei einer Spielzeug-Drohne (Mode 2) mit Höhen- und Positionshaltung:
+Lässt du die Sticks los, bremst die Drohne und schwebt auf der Stelle.
+
+| | Linker Stick | Rechter Stick |
+|---|---|---|
+| hoch / runter | steigen / sinken | vorwärts / rückwärts fliegen |
+| links / rechts | drehen | seitwärts fliegen |
+
+**Handy/Tablet (quer halten):** Die beiden Joysticks sind unten links und rechts fest eingeblendet.
+Tippst du weiter weg, springt der Stick unter deinen Daumen. Buttons CAM und RST oben rechts.
+
+| Tastatur | Funktion |
 |---|---|
-| W / S | Gas (Schub) |
-| A / D | Gieren (Yaw) |
-| Pfeil hoch/runter | Nicken (Pitch → vorwärts/rückwärts) |
-| Pfeil links/rechts | Rollen (seitwärts) |
-| C | Kamera: FPV ↔ Verfolgerkamera |
+| W / S | steigen / sinken |
+| A / D | drehen |
+| Pfeiltasten | vorwärts / rückwärts / seitwärts fliegen |
+| C | Kamera: Verfolger ↔ FPV |
 | R | Rennen neu starten |
 | G | Ghost an/aus |
 | M | Sound an/aus |
 
-**Handy/Tablet (quer halten):** linker Stick hoch/runter = steigen/sinken, links/rechts = seitlich neigen; rechter Stick hoch/runter = nach vorne/hinten neigen, links/rechts = Drohne drehen (Stick entsteht dort, wo du den Finger aufsetzt). Buttons CAM und RST oben rechts.
-
-Gamepad (Mode 2): linker Stick Gas/Yaw, rechter Stick Pitch/Roll, Start = Los.
+Gamepad: gleiche Belegung (Mode 2), Start = Los.
 
 Ziel: 3 Runden durch 12 Gates (das nächste Gate blinkt gelb). Fliegender Start: Die Rundenzeit läuft ab dem ersten Durchflug durch Gate 1.
 
@@ -54,13 +62,13 @@ Ziel: 3 Runden durch 12 Gates (das nächste Gate blinkt gelb). Fliegender Start:
   gestufter, gedithrter Nebel und eine Wolkentextur am Himmel.
 * **Gates & Drohne:** Die Ringe werden Punkt für Punkt projiziert und mit einem
   Pro-Pixel-Tiefenpuffer gegen das Terrain getestet; die Drohne in der Verfolgerkamera ist ein Pixel-Sprite.
-* **Flugmodell:** Arcade-„Angle Mode“ mit Höhenassistenz, Drag und Terrainkollision.
+* **Flugmodell:** Spielzeug-Drohne: Sticks geben Geschwindigkeiten vor (mit Expo-Kurve), Höhen- und Positionshaltung beim Loslassen, sichtbare Neigung aus der Beschleunigung, Terrainkollision.
 
 Alles steckt in `src/main.js` (~650 Zeilen, Vanilla JS, Canvas 2D).
 
 ## Ideen für danach
 
 * Mehrere Strecken / Seeds
-* Acro-Modus für echte FPV-Steuerung
+* Sport-/Acro-Modus für echte FPV-Steuerung
 * Boost-Ringe, Gegner-Drohnen, Partikel (Staub bei Bodennähe)
 * Touch-Steuerung fürs Handy

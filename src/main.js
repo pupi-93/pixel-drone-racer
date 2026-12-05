@@ -18,7 +18,6 @@ const GATE_COUNT = 12;
 const GATE_R = 7;
 const FOG_LEVELS = 8;
 const G = 14;            // gravity (arcade)
-const DRAG = 0.36;
 const SUN_YAW = -Math.PI * 0.75, SUN_EL = 0.12;
 const SEED = 1337;
 
@@ -500,10 +499,10 @@ function drawHud(cam, drone, race, time) {
     ditherRect(0, 40, W, 92, C_PANEL);
     drawTextC('PIXEL DRONE RACER', 50, C_YEL, 3);
     drawTextC('NO POLYGONS - JUST PIXELS', 72, C_CYAN);
-    drawTextC('W/S THROTTLE   A/D YAW', 88, C_WHITE);
-    drawTextC('ARROWS PITCH + ROLL   C CAMERA', 96, C_WHITE);
+    drawTextC('W/S UP/DOWN   A/D TURN', 88, C_WHITE);
+    drawTextC('ARROWS FLY   C CAMERA', 96, C_WHITE);
     drawTextC('R RESTART  G GHOST  M SOUND  GAMEPAD OK', 104, C_WHITE);
-    drawTextC('TOUCH: LEFT STICK UP/DOWN + ROLL  RIGHT STICK PITCH + TURN', 111, C_CYAN);
+    drawTextC('LEFT STICK: UP/DOWN + TURN   RIGHT STICK: FLY', 111, C_CYAN);
     if ((time * 2 | 0) & 1) drawTextC(touch.used ? 'TAP TO START' : 'PRESS ANY KEY OR CLICK', 118, C_YEL);
     return;
   }
@@ -520,9 +519,10 @@ function drawHud(cam, drone, race, time) {
   }
   ditherRect(W - 60, 2, 58, 11, C_PANEL);
   drawText(`GATE ${race.nextGate + 1}/${GATE_COUNT}`, W - 57, 5, C_WHITE);
-  ditherRect(2, H - 20, 54, 18, C_PANEL);
-  drawText(`SPD ${String(spd | 0).padStart(3, ' ')}`, 5, H - 17, C_WHITE);
-  drawText(`ALT ${String(Math.max(0, drone.z - gz) | 0).padStart(3, ' ')}`, 5, H - 10, C_WHITE);
+  const sx0 = touch.used ? 86 : 2, sy0 = touch.used ? 2 : H - 20;
+  ditherRect(sx0, sy0, 42, 18, C_PANEL);
+  drawText(`SPD ${String(spd | 0).padStart(3, ' ')}`, sx0 + 3, sy0 + 3, C_WHITE);
+  drawText(`ALT ${String(Math.max(0, drone.z - gz) | 0).padStart(3, ' ')}`, sx0 + 3, sy0 + 10, C_WHITE);
 
   // touch controls
   if (touch.used) {
@@ -530,15 +530,7 @@ function drawHud(cam, drone, race, time) {
       ditherRect(b.x, b.y, b.w, b.h, C_PANEL);
       drawText(t, b.x + ((b.w - textW(t)) >> 1), b.y + 3, C_WHITE);
     }
-    for (const id in touch.sticks) {
-      const st = touch.sticks[id];
-      for (let a = 0; a < 48; a++) {
-        const an = a / 48 * Math.PI * 2;
-        fillRect(Math.round(st.ox + Math.cos(an) * STICK_R), Math.round(st.oy + Math.sin(an) * STICK_R), 1, 1, C_WHITE);
-      }
-      const kx = st.ox + clamp(st.x - st.ox, -STICK_R, STICK_R), ky = st.oy + clamp(st.y - st.oy, -STICK_R, STICK_R);
-      fillRect(Math.round(kx) - 3, Math.round(ky) - 3, 7, 7, st.side === 'L' ? C_CYAN : C_YEL);
-    }
+    for (const side of ['L', 'R']) drawStick(side);
   }
 
   // crosshair (fpv)
@@ -595,6 +587,40 @@ function drawHud(cam, drone, race, time) {
   }
 }
 
+function drawStick(side) {
+  let st = null;
+  for (const id in touch.sticks) if (touch.sticks[id].side === side) st = touch.sticks[id];
+  const [cx, cy] = st ? [st.ox, st.oy] : STICK_C[side];
+  // base: dithered disc + ring + cross guide
+  for (let y = -STICK_R; y <= STICK_R; y++) for (let x = -STICK_R; x <= STICK_R; x++) {
+    const d2 = x * x + y * y, px = Math.round(cx + x), py = Math.round(cy + y);
+    if (px < 0 || py < 0 || px >= W || py >= H) continue;
+    if (d2 <= STICK_R * STICK_R && ((px + py) & 1)) buf[py * W + px] = C_PANEL;
+  }
+  for (let a = 0; a < 64; a++) {
+    const an = a / 64 * Math.PI * 2;
+    fillRect(Math.round(cx + Math.cos(an) * STICK_R), Math.round(cy + Math.sin(an) * STICK_R), 1, 1, C_WHITE);
+  }
+  fillRect(Math.round(cx) - 5, Math.round(cy), 11, 1, C_SHADOW); fillRect(Math.round(cx), Math.round(cy) - 5, 1, 11, C_SHADOW);
+  // little labels like on a toy remote
+  const lab = side === 'L' ? ['UP', 'DN', '<', '>'] : ['FWD', 'BCK', '<', '>'];
+  drawText(lab[0], Math.round(cx) - (textW(lab[0]) >> 1), Math.round(cy - STICK_R - 7), C_WHITE);
+  drawText(lab[2], Math.round(cx - STICK_R - 6), Math.round(cy) - 2, C_WHITE);
+  drawText(lab[3], Math.round(cx + STICK_R + 3), Math.round(cy) - 2, C_WHITE);
+  // knob (springs back to centre when released)
+  let kx = 0, ky = 0;
+  if (st) {
+    kx = st.x - st.ox; ky = st.y - st.oy;
+    const m = Math.hypot(kx, ky);
+    if (m > STICK_R) { kx *= STICK_R / m; ky *= STICK_R / m; }
+  }
+  const col = side === 'L' ? C_CYAN : C_YEL, x0 = Math.round(cx + kx), y0 = Math.round(cy + ky);
+  for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) {
+    const d2 = x * x + y * y;
+    if (d2 <= 36) fillRect(x0 + x, y0 + y, 1, 1, d2 > 25 ? C_SHADOW : (x + y < -3 ? C_WHITE : col));
+  }
+}
+
 // ============================================================ input
 const keys = new Set();
 const input = { thr: 0, yaw: 0, pitch: 0, roll: 0 };
@@ -608,7 +634,8 @@ addEventListener('blur', () => keys.clear());
 
 // --- touch: left half = throttle/yaw stick, right half = pitch/roll stick
 const touch = { used: false, sticks: {} };   // pointerId -> {side, ox, oy, x, y}
-const STICK_R = 22;                          // in internal pixels
+const STICK_R = 24;                          // in internal pixels
+const STICK_C = { L: [38, H - 38], R: [W - 38, H - 38] };   // fixed joystick bases
 const BTN_CAM = { x: W - 62, y: 16, w: 28, h: 11 }, BTN_RST = { x: W - 31, y: 16, w: 29, h: 11 };
 const inBtn = (b, x, y) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
 function goFullscreen() {
@@ -634,7 +661,11 @@ canvas.addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse') return;
   e.preventDefault();
   try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-  touch.sticks[e.pointerId] = { side: x < W / 2 ? 'L' : 'R', ox: x, oy: y, x, y };
+  const side = x < W / 2 ? 'L' : 'R', [bx, by] = STICK_C[side];
+  for (const id in touch.sticks) if (touch.sticks[id].side === side) delete touch.sticks[id];
+  // touching near the joystick grabs it where it is; touching elsewhere puts the base under the thumb
+  const near = Math.hypot(x - bx, y - by) < STICK_R * 2.2;
+  touch.sticks[e.pointerId] = { side, ox: near ? bx : x, oy: near ? by : y, x, y };
 });
 canvas.addEventListener('pointermove', e => {
   const st = touch.sticks[e.pointerId];
@@ -655,10 +686,12 @@ function readInput() {
   input.roll = k('ArrowRight') - k('ArrowLeft');
   for (const id in touch.sticks) {
     const st = touch.sticks[id];
-    const dx = clamp((st.x - st.ox) / STICK_R, -1, 1), dy = clamp((st.y - st.oy) / STICK_R, -1, 1);
-    // left: up/down = climb/sink, left/right = roll | right: up/down = pitch, left/right = turn (yaw)
-    if (st.side === 'L') { input.roll = dx; input.thr = -dy; }
-    else { input.yaw = dx; input.pitch = -dy; }
+    let dx = (st.x - st.ox) / STICK_R, dy = (st.y - st.oy) / STICK_R;
+    const m = Math.hypot(dx, dy);
+    if (m > 1) { dx /= m; dy /= m; }
+    // toy layout (mode 2): left = climb/sink + turn, right = forward/back + sideways
+    if (st.side === 'L') { input.yaw = dx; input.thr = -dy; }
+    else { input.roll = dx; input.pitch = -dy; }
   }
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   for (const gp of pads) {
@@ -747,20 +780,36 @@ function message(text, col, t = 1.2) { race.msg = text; race.msgCol = col; race.
 
 function groundAt(x, y) { return hmap[((Math.floor(y) & MASK) << SHIFT) | (Math.floor(x) & MASK)]; }
 
+// Toy-drone flight model ("position + altitude hold"):
+//   left stick  up/down = climb/sink, left/right = turn
+//   right stick up/down = fly forward/back, left/right = fly sideways
+// Sticks command velocities; let go and the drone brakes and hovers in place.
+// The tilt you see is derived from the acceleration, like a real stabilised drone.
+const TOY = { vFwd: 30, vBack: 16, vSide: 20, vUp: 9, yawRate: 2.0, accel: 20, brake: 28 };
+const expo = v => v * (0.35 + 0.65 * Math.abs(v));
+
 function updateDrone(dt) {
-  drone.yaw += input.yaw * 2.4 * dt;
-  const k = Math.min(1, dt * 7);
-  drone.pitch += (input.pitch * 0.78 - drone.pitch) * k;
-  drone.roll += (input.roll * 0.78 - drone.roll) * k;
-
+  drone.yaw += expo(input.yaw) * TOY.yawRate * dt;
   const fx = Math.cos(drone.yaw), fy = Math.sin(drone.yaw), rx = -fy, ry = fx;
-  const sp = Math.sin(drone.pitch), cp = Math.cos(drone.pitch), sr = Math.sin(drone.roll), cr = Math.cos(drone.roll);
-  const ux = fx * sp * cr + rx * sr, uy = fy * sp * cr + ry * sr, uz = cp * cr;
-  const thrust = G * (1 + input.thr * 1.15) / Math.max(0.45, uz);   // "angle mode" with altitude assist
 
-  drone.vx += (ux * thrust - drone.vx * DRAG) * dt;
-  drone.vy += (uy * thrust - drone.vy * DRAG) * dt;
-  drone.vz += (uz * thrust - G - drone.vz * DRAG * 1.6) * dt;
+  const p = expo(input.pitch), r = expo(input.roll);
+  const vf = p > 0 ? p * TOY.vFwd : p * TOY.vBack, vs = r * TOY.vSide;
+  const tvx = fx * vf + rx * vs, tvy = fy * vf + ry * vs;
+  const active = Math.abs(p) + Math.abs(r) > 0.02;
+  let ax = (tvx - drone.vx) * (active ? 2.2 : 3.2), ay = (tvy - drone.vy) * (active ? 2.2 : 3.2);
+  const amax = active ? TOY.accel : TOY.brake, al = Math.hypot(ax, ay);
+  if (al > amax) { ax *= amax / al; ay *= amax / al; }
+  drone.vx += ax * dt; drone.vy += ay * dt;
+  drone.vz += (expo(input.thr) * TOY.vUp - drone.vz) * Math.min(1, dt * 4);
+
+  // visual tilt: lean into the acceleration + a little into the travel direction
+  const af = ax * fx + ay * fy, as = ax * rx + ay * ry;
+  const sf = drone.vx * fx + drone.vy * fy, ss = drone.vx * rx + drone.vy * ry;
+  const tp = clamp(af / G * 0.8 + sf / TOY.vFwd * 0.3, -0.65, 0.65);
+  const tr = clamp(as / G * 0.8 + ss / TOY.vSide * 0.25, -0.65, 0.65);
+  const k = Math.min(1, dt * 8);
+  drone.pitch += (tp - drone.pitch) * k;
+  drone.roll += (tr - drone.roll) * k;
 
   const px = drone.x, py = drone.y, pz = drone.z;
   drone.x = wrapP(drone.x + drone.vx * dt);
