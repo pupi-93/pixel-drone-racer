@@ -4,10 +4,21 @@ Prototyp eines Retro-Pixel-Art-3D-Drohnenrennspiels, **ganz ohne Polygone**.
 
 ![Screenshot](docs/fpv.png)
 
-## Starten
+## Spielen
 
-Keine Abhängigkeiten, kein Build. Einfach `index.html` im Browser öffnen
-(oder `python3 -m http.server` und dann http://localhost:8000).
+**Online:** https://pupi-93.github.io/pixel-drone-racer/
+
+Auf dem Handy: Seite öffnen, quer halten, antippen. Für echtes Vollbild
+„Zum Home-Bildschirm hinzufügen“ (iOS: Teilen-Menü, Android: Browser-Menü):
+Dann startet das Spiel wie eine App, im Querformat und ohne Browserleiste.
+
+Lokal: keine Abhängigkeiten, kein Build. `python3 -m http.server` und dann http://localhost:8000.
+
+## Deployment
+
+Jeder Push auf `main` deployt automatisch über GitHub Actions
+(`.github/workflows/pages.yml`) nach GitHub Pages. Einmalig nötig:
+*Settings → Pages → Source: GitHub Actions*.
 
 ## Steuerung
 
