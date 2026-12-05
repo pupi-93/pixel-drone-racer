@@ -503,7 +503,7 @@ function drawHud(cam, drone, race, time) {
     drawTextC('ARROWS FLY   C CAMERA', 96, C_WHITE);
     drawTextC('R RESTART  G GHOST  M SOUND  GAMEPAD OK', 104, C_WHITE);
     drawTextC('LEFT STICK: UP/DOWN + TURN   RIGHT STICK: FLY', 111, C_CYAN);
-    drawTextC('T TAKEOFF/LAND  V SPEED  F FLIP  H HEADLESS', 118, C_CYAN);
+    drawTextC('T TAKEOFF/LAND  V SPEED  F FLIP  H HEADLESS  O SETTINGS', 118, C_CYAN);
     if ((time * 2 | 0) & 1) drawTextC(touch.used ? 'TAP TO START' : 'PRESS ANY KEY OR CLICK', 126, C_YEL);
     return;
   }
@@ -527,7 +527,7 @@ function drawHud(cam, drone, race, time) {
 
   // touch controls
   if (touch.used) {
-    for (const [b, t] of [[BTN_CAM, race.cam === 'fpv' ? 'FPV' : 'CAM'], [BTN_RST, 'RST']]) {
+    for (const [b, t] of [[BTN_SET, 'SET'], [BTN_CAM, race.cam === 'fpv' ? 'FPV' : 'CAM'], [BTN_RST, 'RST']]) {
       ditherRect(b.x, b.y, b.w, b.h, C_PANEL);
       drawText(t, b.x + ((b.w - textW(t)) >> 1), b.y + 3, C_WHITE);
     }
@@ -598,6 +598,23 @@ function drawHud(cam, drone, race, time) {
     drawTextC(`BEST LAP ${fmtTime(race.best)}   CRASHES ${race.crashes}`, 98, C_CYAN);
     if ((time * 2 | 0) & 1) drawTextC('PRESS R TO RACE AGAIN', 108, C_WHITE);
   }
+  if (race.menu) {
+    ditherRect(0, 0, W, H, C_PANEL);
+    fillRect(50, 36, 220, 128, C_PANEL);
+    drawTextC('SETTINGS', 42, C_YEL, 2);
+    MENU_ROWS.forEach((r, i) => {
+      const last = i === MENU_ROWS.length - 1;
+      fillRect(r.x, r.y, r.w, r.h, C_SHADOW);
+      const bc = last ? C_CYAN : C_WHITE;
+      fillRect(r.x, r.y, r.w, 1, bc); fillRect(r.x, r.y + r.h - 1, r.w, 1, bc);
+      fillRect(r.x, r.y, 1, r.h, bc); fillRect(r.x + r.w - 1, r.y, 1, r.h, bc);
+      const t = (touch.used || last ? '' : `${i + 1}  `) + r.label();
+      drawText(t, r.x + ((r.w - textW(t)) >> 1), r.y + 4, last ? C_CYAN : C_WHITE);
+    });
+    const hint = settings.thr === 'auto' ? 'AUTO: STICK SPRINGS BACK + HOLDS HEIGHT' : 'CLASSIC: STICK STAYS + NO HEIGHT HOLD';
+    drawTextC(hint, 128, C_CYAN);
+    drawTextC(touch.used ? 'TAP A ROW TO CHANGE' : 'KEYS 1-3 CHANGE   O CLOSE', 152, C_WHITE);
+  }
   if (race.flash > 0) {
     const t = race.flash > 0.25 ? 3 : 1;
     fillRect(0, 0, W, t, C_RED); fillRect(0, H - t, W, t, C_RED); fillRect(0, 0, t, H, C_RED); fillRect(W - t, 0, t, H, C_RED);
@@ -625,7 +642,7 @@ function drawStick(side) {
   drawText(lab[2], Math.round(cx - STICK_R - 6), Math.round(cy) - 2, C_WHITE);
   drawText(lab[3], Math.round(cx + STICK_R + 3), Math.round(cy) - 2, C_WHITE);
   // knob (springs back to centre when released)
-  let kx = 0, ky = 0;
+  let kx = 0, ky = side === 'L' && settings.thr === 'classic' ? -classicThr * STICK_R : 0;
   if (st) {
     kx = st.x - st.ox; ky = st.y - st.oy;
     const m = Math.hypot(kx, ky);
@@ -655,6 +672,7 @@ const STICK_R = 24;                          // in internal pixels
 const STICK_C = { L: [38, H - 38], R: [W - 38, H - 38] };   // fixed joystick bases
 const BTN_CAM = { x: W - 62, y: 16, w: 28, h: 11 }, BTN_RST = { x: W - 31, y: 16, w: 29, h: 11 };
 // toy-remote buttons between the sticks
+const BTN_SET = { x: W - 93, y: 16, w: 29, h: 11 };
 const TOY_BTNS = ['KeyT', 'KeyV', 'KeyF', 'KeyH'].map((code, i) => ({ code, x: 80 + i * 41, y: H - 16, w: 38, h: 13 }));
 const inBtn = (b, x, y) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
 function goFullscreen() {
@@ -673,9 +691,11 @@ canvas.addEventListener('pointerdown', e => {
   canvas.focus();
   if (e.pointerType !== 'mouse') touch.used = true;
   const [x, y] = toInternal(e);
+  if (race.menu) { e.preventDefault(); MENU_ROWS.forEach((r, i) => { if (inBtn(r, x, y)) menuPick(i); }); return; }
   if (race.phase === 'title') { if (touch.used) goFullscreen(); onPress('Enter'); return; }
   if (touch.used && inBtn(BTN_CAM, x, y)) { onPress('KeyC'); return; }
   if (touch.used && inBtn(BTN_RST, x, y)) { onPress('KeyR'); return; }
+  if (touch.used && inBtn(BTN_SET, x, y)) { onPress('KeyO'); return; }
   if (touch.used) for (const b of TOY_BTNS) if (inBtn(b, x, y)) { e.preventDefault(); onPress(b.code); return; }
   if (race.phase === 'finished') { onPress('KeyR'); return; }
   if (e.pointerType === 'mouse') return;
@@ -684,7 +704,7 @@ canvas.addEventListener('pointerdown', e => {
   const side = x < W / 2 ? 'L' : 'R', [bx, by] = STICK_C[side];
   for (const id in touch.sticks) if (touch.sticks[id].side === side) delete touch.sticks[id];
   // touching near the joystick grabs it where it is; touching elsewhere puts the base under the thumb
-  const near = Math.hypot(x - bx, y - by) < STICK_R * 2.2;
+  const near = Math.hypot(x - bx, y - by) < STICK_R * 2.2 || (side === 'L' && settings.thr === 'classic');
   touch.sticks[e.pointerId] = { side, ox: near ? bx : x, oy: near ? by : y, x, y };
 });
 canvas.addEventListener('pointermove', e => {
@@ -698,9 +718,11 @@ canvas.addEventListener('pointerup', endTouch);
 canvas.addEventListener('pointercancel', endTouch);
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 
-function readInput() {
+function readInput(dt = 0) {
   const k = c => keys.has(c) ? 1 : 0;
   input.thr = k('KeyW') - k('KeyS');
+  const classic = settings.thr === 'classic';
+  if (classic) { classicThr = clamp(classicThr + input.thr * 1.2 * dt, -1, 1); input.thr = classicThr; }
   input.yaw = k('KeyD') - k('KeyA');
   input.pitch = k('ArrowUp') - k('ArrowDown');
   input.roll = k('ArrowRight') - k('ArrowLeft');
@@ -710,14 +732,14 @@ function readInput() {
     const m = Math.hypot(dx, dy);
     if (m > 1) { dx /= m; dy /= m; }
     // toy layout (mode 2): left = climb/sink + turn, right = forward/back + sideways
-    if (st.side === 'L') { input.yaw = dx; input.thr = -dy; }
+    if (st.side === 'L') { input.yaw = dx; input.thr = -dy; if (classic) classicThr = -dy; }
     else { input.roll = dx; input.pitch = -dy; }
   }
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   for (const gp of pads) {
     if (!gp) continue;
     const ax = i => { const v = gp.axes[i] || 0; return Math.abs(v) > 0.12 ? v : 0; };
-    if (ax(1)) input.thr = -ax(1);
+    if (ax(1)) { input.thr = -ax(1); if (classic) classicThr = input.thr; }
     if (ax(0)) input.yaw = ax(0);
     if (ax(3)) input.pitch = -ax(3);
     if (ax(2)) input.roll = ax(2);
@@ -792,6 +814,13 @@ let lastCount = 4;
 function onPress(code) {
   initAudio();
   if (audio && audio.ac.state === 'suspended') audio.ac.resume();
+  if (race.menu) {
+    const i = ['Digit1', 'Digit2', 'Digit3'].indexOf(code);
+    if (i >= 0) menuPick(i);
+    if (code === 'KeyO' || code === 'Escape' || code === 'Enter') { race.menu = false; saveSettings(); }
+    return;
+  }
+  if (code === 'KeyO' && race.phase !== 'title') { race.menu = true; return; }
   if (code === 'KeyC') {
     race.cam = race.cam === 'fpv' ? 'chase' : 'fpv';
     try { localStorage.setItem('pdr-cam', race.cam); } catch (e) { /* ignore */ }
@@ -816,6 +845,21 @@ function groundAt(x, y) { return hmap[((Math.floor(y) & MASK) << SHIFT) | (Math.
 //   right stick up/down = fly forward/back, left/right = fly sideways
 // Sticks command velocities; let go and the drone brakes and hovers in place.
 // The tilt you see is derived from the acceleration, like a real stabilised drone.
+// ============================================================ settings
+const WIND_LV = [{ name: 'OFF', min: 0, rnd: 0, t: 5 }, { name: 'LIGHT', min: 0.3, rnd: 1.0, t: 3 }, { name: 'STRONG', min: 1.4, rnd: 2.6, t: 1.4 }];
+const GLIDE_LV = [{ name: 'SHORT', rate: 2.6, brake: 22 }, { name: 'MEDIUM', rate: 1.1, brake: 9 }, { name: 'LONG', rate: 0.55, brake: 4.5 }];
+const settings = { wind: 1, glide: 1, thr: 'auto' };     // thr: 'auto' (spring + altitude hold) | 'classic'
+try { Object.assign(settings, JSON.parse(localStorage.getItem('pdr-settings')) || {}); } catch (e) { /* ignore */ }
+function saveSettings() { try { localStorage.setItem('pdr-settings', JSON.stringify(settings)); } catch (e) { /* ignore */ } }
+let classicThr = 0;            // classic throttle stick: stays where you leave it
+const MENU_ROWS = [
+  { label: () => `WIND: ${WIND_LV[settings.wind].name}`, act: () => { settings.wind = (settings.wind + 1) % 3; } },
+  { label: () => `GLIDE: ${GLIDE_LV[settings.glide].name}`, act: () => { settings.glide = (settings.glide + 1) % 3; } },
+  { label: () => `THROTTLE: ${settings.thr === 'auto' ? 'AUTO HOLD' : 'CLASSIC'}`, act: () => { settings.thr = settings.thr === 'auto' ? 'classic' : 'auto'; classicThr = toy.state === 'landed' ? 0 : 0.054; } },
+  { label: () => 'CLOSE', act: () => { race.menu = false; } },
+].map((r, i) => ({ ...r, x: 60, y: 58 + i * 17, w: 200, h: 13 }));
+function menuPick(i) { MENU_ROWS[i].act(); saveSettings(); beep(600 + i * 80, 0.06); }
+
 const TOY = { vFwd: 32, vBack: 16, vSide: 20, vUp: 9, yawRate: 2.1, accel: 20, brake: 9, hoverAlt: 3 };
 const SPEED_MODES = [null,
   { v: 0.45, yaw: 0.7, name: 'SPEED 1 - SLOW' },
@@ -829,7 +873,7 @@ const toy = { state: 'landed', spin: 0, speed: 2, headless: false, headYaw: 0, f
 const canFly = () => race.phase === 'race' || race.phase === 'finished';
 function toyTakeoffLand() {
   if (!canFly()) return;
-  if (toy.state === 'landed') { toy.state = 'takeoff'; message('TAKE OFF', C_GREEN, 0.8); beep(520, 0.08); beep(780, 0.14); }
+  if (toy.state === 'landed') { classicThr = Math.max(classicThr, 0.054); toy.state = 'takeoff'; message('TAKE OFF', C_GREEN, 0.8); beep(520, 0.08); beep(780, 0.14); }
   else if (toy.state !== 'landing') { toy.state = 'landing'; toy.flip = null; message('LANDING', C_CYAN, 0.8); beep(780, 0.08); beep(520, 0.14); }
 }
 function toySpeed() { toy.speed = toy.speed % 3 + 1; message(SPEED_MODES[toy.speed].name, C_YEL, 0.9); beep(300 + toy.speed * 220, 0.08); }
@@ -853,8 +897,9 @@ function updateDrone(dt) {
   // gentle, slowly changing breeze: a toy drone without GPS drifts with it
   toy.windT -= dt;
   if (toy.windT <= 0) {
-    toy.windT = 3 + Math.random() * 4;
-    const a = Math.random() * Math.PI * 2, m = 0.3 + Math.random() * 1.0;
+    const wl = WIND_LV[settings.wind];
+    toy.windT = wl.t + Math.random() * wl.t * 1.3;
+    const a = Math.random() * Math.PI * 2, m = wl.min + Math.random() * wl.rnd;
     toy.windTarget = [Math.cos(a) * m, Math.sin(a) * m];
   }
   toy.wind[0] += (toy.windTarget[0] - toy.wind[0]) * Math.min(1, dt * 0.5);
@@ -884,9 +929,9 @@ function updateDrone(dt) {
   const tvx = hx * vf + hrx * vs + toy.wind[0], tvy = hy * vf + hry * vs + toy.wind[1];
   const active = Math.abs(p) + Math.abs(r) > 0.02;
   // stick released: the drone levels out and glides to a stop instead of braking instantly
-  const rate = active ? 2.2 : 1.1;
+  const gl = GLIDE_LV[settings.glide], rate = active ? 2.2 : gl.rate;
   let ax = (tvx - drone.vx) * rate, ay = (tvy - drone.vy) * rate;
-  const amax = active ? TOY.accel : TOY.brake, al = Math.hypot(ax, ay);
+  const amax = active ? TOY.accel : gl.brake, al = Math.hypot(ax, ay);
   if (al > amax) { ax *= amax / al; ay *= amax / al; }
   drone.vx += ax * dt; drone.vy += ay * dt;
 
@@ -897,7 +942,10 @@ function updateDrone(dt) {
   } else if (toy.state === 'landing') tvz = -2.6;
   else tvz = expo(thr) * TOY.vUp * (0.6 + 0.4 * sm.v);
   if (toy.flip) tvz = toy.flip.t < 0.4 ? -3 : 2;
-  drone.vz += (tvz - drone.vz) * Math.min(1, dt * 4);
+  if (settings.thr === 'classic' && toy.state === 'flying' && !toy.flip) {
+    // no altitude hold: stick = motor power, centre ~ slowly sinking, you manage the height yourself
+    drone.vz += (thr * 13 - 0.7 - drone.vz * 0.9) * dt;
+  } else drone.vz += (tvz - drone.vz) * Math.min(1, dt * 4);
 
   // 360° flip
   if (toy.flip) {
@@ -939,7 +987,7 @@ function updateDrone(dt) {
     }
   }
   if (toy.state === 'landing' && drone.z <= groundAt(drone.x, drone.y) + 0.85) {
-    toy.state = 'landed'; message('LANDED', C_WHITE, 0.8);
+    toy.state = 'landed'; classicThr = 0; message('LANDED', C_WHITE, 0.8);
   }
   return [px, py, pz];
 }
@@ -1061,7 +1109,8 @@ function checkGate(px, py, pz) {
 }
 
 function update(dt, time) {
-  readInput();
+  readInput(dt);
+  if (race.menu) { updateAudio(0, 0, false); return; }
   if (race.msgT > 0) race.msgT -= dt;
   if (race.flash > 0) race.flash -= dt;
 

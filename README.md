@@ -40,9 +40,15 @@ Lässt du die Sticks los, gleitet die Drohne aus und schwebt. Leichter Wind läs
 | FLIP | F | B | 360°-Überschlag (ab ca. 3,5 m Höhe; Richtung über rechten Stick links/rechts) |
 | HEADLESS | H | Y | Rechter Stick steuert aus Pilotensicht, egal wohin die Drohne zeigt |
 
+**Einstellungen** (SET-Button bzw. Taste O, Spiel pausiert, wird gespeichert):
+
+* **Wind:** aus / leicht / stark mit Böen
+* **Ausgleiten (Glide):** kurz / mittel / lang, wie weit die Drohne nach dem Loslassen nachgleitet
+* **Gas-Stick:** *Auto* (federt zurück, Höhe wird gehalten) oder *Klassisch* (bleibt stehen, wo du ihn loslässt, ohne Höhenhaltung, du musst die Höhe selbst managen, wie bei einfachen Spielzeug-Drohnen)
+
 **Handy/Tablet (quer halten):** Die beiden Joysticks sind unten links und rechts fest eingeblendet,
 die Fernbedienungs-Knöpfe dazwischen. Tippst du weiter weg, springt der Stick unter deinen Daumen.
-Buttons CAM und RST oben rechts.
+Buttons SET, CAM und RST oben rechts.
 
 | Tastatur | Funktion |
 |---|---|
@@ -53,6 +59,7 @@ Buttons CAM und RST oben rechts.
 | R | Rennen neu starten |
 | G | Ghost an/aus |
 | M | Sound an/aus |
+| O | Einstellungen |
 
 Gamepad: gleiche Stick-Belegung (Mode 2), Start = Los.
 
