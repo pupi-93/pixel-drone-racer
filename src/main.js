@@ -295,7 +295,7 @@ function render(cam) {
     const dx = fx + rx * u, dy = fy + ry * u;
     const hz = horizon - off * slope;
     const bx = x & 3;
-    let ybuf = RH, z = 1, dz = 0.15;
+    let ybuf = RH, z = cam.near || 1, dz = 0.15 + z * 0.01;
     while (z < MAXD) {
       const px = Math.floor(cx + dx * z), py = Math.floor(cy + dy * z);
       const idx = ((py & MASK) << SHIFT) | (px & MASK);
@@ -412,8 +412,8 @@ const DRONE_SPRITE = [
 const DS_COL = { '#': packHex('#1e1a24'), R: packHex('#e0403a'), K: packHex('#3b3448'), L: packHex('#ff5a5a'), L2: packHex('#5a1a1a'),
   P1: packHex('#cfd6e6'), P2: packHex('#7d8499') };
 
-function drawDroneSprite(sx, sy, roll, time) {
-  const sc = 2, ch = DRONE_SPRITE.length, cw = DRONE_SPRITE[0].length;
+function drawDroneSprite(sx, sy, roll, time, sc = 2) {
+  const ch = DRONE_SPRITE.length, cw = DRONE_SPRITE[0].length;
   const c = Math.cos(roll), s = Math.sin(roll);
   for (let j = 0; j < ch; j++) for (let i = 0; i < cw; i++) {
     const k = DRONE_SPRITE[j][i];
@@ -502,7 +502,7 @@ function drawHud(cam, drone, race, time) {
     drawTextC('NO POLYGONS - JUST PIXELS', 72, C_CYAN);
     drawTextC('W/S THROTTLE   A/D YAW', 88, C_WHITE);
     drawTextC('ARROWS PITCH + ROLL   C CAMERA', 96, C_WHITE);
-    drawTextC('R RESTART   M SOUND   GAMEPAD OK', 104, C_WHITE);
+    drawTextC('R RESTART  G GHOST  M SOUND  GAMEPAD OK', 104, C_WHITE);
     drawTextC('TOUCH: LEFT STICK THR/YAW  RIGHT STICK PITCH/ROLL', 111, C_CYAN);
     if ((time * 2 | 0) & 1) drawTextC(touch.used ? 'TAP TO START' : 'PRESS ANY KEY OR CLICK', 118, C_YEL);
     return;
@@ -513,6 +513,11 @@ function drawHud(cam, drone, race, time) {
   drawText(`LAP ${Math.min(race.lap, LAPS)}/${LAPS}`, 5, 5, C_WHITE);
   drawText(`TIME ${fmtTime(race.time)}`, 5, 12, C_WHITE);
   drawText(`BEST ${fmtTime(race.best)}`, 5, 19, C_CYAN);
+  if (race.deltaT > 0 && race.phase !== 'title') {
+    const ds = fmtDelta(race.delta);
+    ditherRect(W / 2 - 24, 44, 48, 15, C_PANEL);
+    drawTextC(ds, 46, race.delta <= 0 ? C_GREEN : C_RED, 2);
+  }
   ditherRect(W - 60, 2, 58, 11, C_PANEL);
   drawText(`GATE ${race.nextGate + 1}/${GATE_COUNT}`, W - 57, 5, C_WHITE);
   ditherRect(2, H - 20, 54, 18, C_PANEL);
@@ -704,20 +709,22 @@ const race = {
 };
 try { const b = parseFloat(localStorage.getItem('pdr-best')); if (b > 0) race.best = b; } catch (e) { /* ignore */ }
 try { const c = localStorage.getItem('pdr-cam'); if (c === 'fpv' || c === 'chase') race.cam = c; } catch (e) { /* ignore */ }
-const chase = { x: 0, y: 0, z: 0, yaw: 0 };
+const chase = { x: 0, y: 0, z: 0, yaw: 0, dist: null };
 
 function placeAtStart() {
   const g = gates[0];
   drone.x = wrapP(g.x - g.nx * 35); drone.y = wrapP(g.y - g.ny * 35); drone.z = g.z;
   drone.vx = drone.vy = drone.vz = 0; drone.pitch = drone.roll = 0;
   drone.yaw = Math.atan2(g.ny, g.nx);
-  chase.x = drone.x; chase.y = drone.y; chase.z = drone.z; chase.yaw = drone.yaw;
+  chase.x = drone.x; chase.y = drone.y; chase.z = drone.z; chase.yaw = drone.yaw; chase.dist = null;
 }
 
 function resetRace(phase) {
   placeAtStart();
-  Object.assign(race, { phase, countdown: 3, time: 0, lap: 1, lapStart: 0, nextGate: 0, passedCount: 0, crashes: 0, flash: 0, msgT: 0 });
+  Object.assign(race, { phase, countdown: 3, time: 0, lap: 1, lapStart: -1, nextGate: 0, passedCount: 0, crashes: 0, flash: 0, msgT: 0 });
   race.passed = new Set();
+  race.delta = 0; race.deltaT = 0;
+  recStart();
 }
 
 let lastCount = 4;
@@ -730,6 +737,7 @@ function onPress(code) {
     message(race.cam === 'fpv' ? 'FPV CAM' : 'CHASE CAM', C_CYAN, 0.8);
   }
   if (code === 'KeyM') muted = !muted;
+  if (code === 'KeyG') { ghostOn = !ghostOn; message(ghostOn ? 'GHOST ON' : 'GHOST OFF', C_CYAN, 0.8); }
   if (code === 'KeyR') { resetRace('countdown'); lastCount = 4; }
   if (race.phase === 'title' && code !== 'KeyM' && code !== 'KeyC') { resetRace('countdown'); lastCount = 4; }
 }
@@ -777,6 +785,81 @@ function updateDrone(dt) {
   return [px, py, pz];
 }
 
+// ============================================================ ghost (best lap replay)
+const GHOST_HZ = 20;
+const GHOST_KEY = 'pdr-ghost-' + SEED;
+let ghost = null;            // { lap, splits: [], s: [x,y,z,yaw,roll, ...] }
+let ghostOn = true;
+const rec = { s: [], splits: [], acc: 0 };
+try {
+  const g = JSON.parse(localStorage.getItem(GHOST_KEY));
+  if (g && g.lap > 0 && Array.isArray(g.s) && g.s.length >= 10) ghost = g;
+} catch (e) { /* ignore */ }
+
+function recStart() { rec.s = []; rec.splits = []; rec.acc = 1 / GHOST_HZ; }
+function recSample(dt) {
+  rec.acc += dt;
+  while (rec.acc >= 1 / GHOST_HZ) {
+    rec.acc -= 1 / GHOST_HZ;
+    rec.s.push(+drone.x.toFixed(2), +drone.y.toFixed(2), +drone.z.toFixed(2), +drone.yaw.toFixed(3), +drone.roll.toFixed(3));
+  }
+}
+function recFinish(lapTime) {
+  if (ghost && lapTime >= ghost.lap) return false;
+  rec.s.push(+drone.x.toFixed(2), +drone.y.toFixed(2), +drone.z.toFixed(2), +drone.yaw.toFixed(3), +drone.roll.toFixed(3));
+  ghost = { lap: lapTime, splits: rec.splits.slice(), s: rec.s.slice() };
+  try { localStorage.setItem(GHOST_KEY, JSON.stringify(ghost)); } catch (e) { /* ignore */ }
+  return true;
+}
+// interpolated ghost state at time t into its lap, or null when it has finished
+function ghostAt(t) {
+  if (!ghost || t < 0) return null;
+  const n = ghost.s.length / 5, f = t * GHOST_HZ, i = Math.floor(f);
+  if (i >= n - 1) return null;
+  const a = i * 5, b = a + 5, k = f - i, S = ghost.s;
+  let dyaw = S[b + 3] - S[a + 3];
+  dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
+  return {
+    x: wrapP(S[a] + wrapD(S[b] - S[a]) * k), y: wrapP(S[a + 1] + wrapD(S[b + 1] - S[a + 1]) * k),
+    z: S[a + 2] + (S[b + 2] - S[a + 2]) * k, yaw: S[a + 3] + dyaw * k, roll: S[a + 4] + (S[b + 4] - S[a + 4]) * k,
+  };
+}
+const GHOST_PAL = { '#': packHex('#2a6cff'), R: packHex('#9ff3ff'), K: packHex('#4de0ff'), L: packHex('#ffffff'), P: packHex('#c8f8ff') };
+// ghost drone drawn in world space (depth-tested, checker-dithered = "transparent")
+function drawGhost(cam, time) {
+  if (!ghostOn || race.phase !== 'race' || race.lapStart < 0) return null;
+  const g = ghostAt(race.time - race.lapStart);
+  if (!g) return null;
+  const pr = project(cam, g.x, g.y, g.z);
+  if (!pr || pr[2] < 1.5) return null;
+  const [cx, cy, d] = pr;
+  const sc = Math.max(0.7, FOCAL / d * (2.8 / 17));   // ~2.8 m wide, never smaller than a few pixels
+  const size = Math.max(1, Math.ceil(sc));
+  const ch = DRONE_SPRITE.length, cw = DRONE_SPRITE[0].length;
+  // seen from the side/front the sprite shrinks horizontally a bit
+  const rel = Math.atan2(Math.sin(g.yaw - cam.yaw), Math.cos(g.yaw - cam.yaw));
+  const squash = 0.55 + 0.45 * Math.abs(Math.cos(rel));
+  const c = Math.cos(g.roll * 0.75), s = Math.sin(g.roll * 0.75);
+  for (let j = 0; j < ch; j++) for (let i = 0; i < cw; i++) {
+    const k = DRONE_SPRITE[j][i];
+    if (k === '.') continue;
+    const ox = (i - cw / 2) * sc * squash, oy = (j - ch / 2) * sc;
+    const x0 = Math.round(cx + ox * c - oy * s), y0 = Math.round(cy + ox * s + oy * c);
+    const col = GHOST_PAL[k] || GHOST_PAL['#'];
+    for (let y = y0; y < y0 + size; y++) {
+      if (y < 0 || y >= RH) continue;
+      for (let x = x0; x < x0 + size; x++) {
+        if (x < 0 || x >= RW || (k !== '#' && k !== 'P' && ((x + y + (time * 20 | 0)) & 1))) continue;
+        const p = y * RS + x;
+        if (d < rdepth[p]) rbuf[p] = col;
+      }
+    }
+  }
+  return [cx, cy - ch / 2 * sc - 3, d];
+}
+
+function fmtDelta(d) { return (d < 0 ? '-' : '+') + Math.abs(d).toFixed(2); }
+
 function checkGate(px, py, pz) {
   const g = gates[race.nextGate];
   const s0 = wrapD(px - g.x) * g.nx + wrapD(py - g.y) * g.ny;
@@ -790,13 +873,25 @@ function checkGate(px, py, pz) {
 
   race.passed.add(race.nextGate);
   race.passedCount++;
+  if (race.nextGate === 0 && race.passedCount === 1) { race.lapStart = race.time; recStart(); }   // flying start
+  const lapT = race.time - race.lapStart;
+  if (race.nextGate !== 0) {
+    rec.splits[race.nextGate] = lapT;
+    const ref = ghost && ghost.splits[race.nextGate];
+    if (ref != null) { const dlt = lapT - ref; race.delta = dlt; race.deltaT = 1.6; }
+  }
   if (race.nextGate === 0 && race.passedCount > 1) {
     const lapTime = race.time - race.lapStart;
+    if (ghost) { race.delta = lapTime - ghost.lap; race.deltaT = 2.2; }
+    const newGhost = recFinish(lapTime);
     race.lapStart = race.time;
+    recStart();
     if (race.best == null || lapTime < race.best) {
       race.best = lapTime;
       try { localStorage.setItem('pdr-best', String(lapTime)); } catch (e) { /* ignore */ }
       message(`NEW BEST ${fmtTime(lapTime)}`, C_GREEN, 2);
+    } else if (newGhost) {
+      message(`NEW GHOST ${fmtTime(lapTime)}`, C_CYAN, 2);
     } else message(`LAP ${fmtTime(lapTime)}`, C_WHITE, 2);
     race.lap++;
     if (race.lap > LAPS) { race.phase = 'finished'; beep(880, 0.4); beep(1320, 0.6); return; }
@@ -820,7 +915,9 @@ function update(dt, time) {
     if (race.countdown <= 0) race.phase = 'race';
   } else if (race.phase === 'race') {
     race.time += dt;
+    if (race.deltaT > 0) race.deltaT -= dt;
     const [px, py, pz] = updateDrone(dt);
+    recSample(dt);
     checkGate(px, py, pz);
   } else if (race.phase === 'finished') {
     updateDrone(dt);
@@ -844,10 +941,23 @@ function camera(dt) {
   let dy = drone.yaw - chase.yaw;
   dy = Math.atan2(Math.sin(dy), Math.cos(dy));
   chase.yaw += dy * k;
-  chase.x = wrapP(drone.x - Math.cos(chase.yaw) * 11);
-  chase.y = wrapP(drone.y - Math.sin(chase.yaw) * 11);
-  chase.z += (Math.max(drone.z + 3.5, groundAt(chase.x, chase.y) + 2) - chase.z) * kz;
-  return { x: chase.x, y: chase.y, z: chase.z, yaw: chase.yaw + sh(), pitch: -0.12 + sh(), roll: sh() };
+  // camera collision: pull in closer when terrain blocks the line behind the drone
+  const bx = -Math.cos(chase.yaw), by = -Math.sin(chase.yaw);
+  let dist = 11;
+  for (let t = 1; t <= 11; t += 0.5) {
+    const h = groundAt(drone.x + bx * t, drone.y + by * t);
+    if (h + 1.5 > drone.z + 3.5 * t / 11 + 0.8) { dist = Math.max(2.5, t - 1); break; }
+  }
+  chase.dist = chase.dist == null ? dist : chase.dist + (dist - chase.dist) * (dist < chase.dist ? 0.5 : k);
+  chase.x = wrapP(drone.x + bx * chase.dist);
+  chase.y = wrapP(drone.y + by * chase.dist);
+  let gmax = groundAt(chase.x, chase.y);
+  for (let a = 0; a < 8; a++) gmax = Math.max(gmax, groundAt(chase.x + Math.cos(a * 0.785) * 3, chase.y + Math.sin(a * 0.785) * 3));
+  const zt = Math.max(drone.z + 3.5 * chase.dist / 11, gmax + 1.8);
+  chase.z += (zt - chase.z) * kz;
+  if (chase.z < groundAt(chase.x, chase.y) + 1.2) chase.z = groundAt(chase.x, chase.y) + 1.2;
+
+  return { x: chase.x, y: chase.y, z: chase.z, yaw: chase.yaw + sh(), pitch: -0.12 + sh(), roll: sh(), near: 2.5 };
 }
 
 // ============================================================ main loop
@@ -863,12 +973,17 @@ function frame(now) {
   setRenderSize(cam.roll);
   render(cam);
   drawGates(cam, race, clock);
+  const gpos = drawGhost(cam, clock);
   const chaseView = race.cam === 'chase' && race.phase !== 'title';
   if (chaseView) drawShadow(cam, drone);
   compose(cam.roll);
   if (chaseView) {
     const pr = project(cam, drone.x, drone.y, drone.z);
-    if (pr) { const [sx, sy] = toScreen(pr[0], pr[1], cam.roll); drawDroneSprite(sx, sy, drone.roll * 0.75 - cam.roll, clock); }
+    if (pr) { const [sx, sy] = toScreen(pr[0], pr[1], cam.roll); drawDroneSprite(sx, sy, drone.roll * 0.75 - cam.roll, clock, clamp(Math.round(22 / pr[2]), 2, 5)); }
+  }
+  if (gpos && gpos[2] < 120) {
+    const [gx, gy] = toScreen(gpos[0], gpos[1], cam.roll);
+    drawText('GHOST', Math.round(gx) - 9, Math.round(gy) - 5, C_CYAN);
   }
   drawHud(cam, drone, race, clock);
   ctx.putImageData(img, 0, 0);
@@ -877,4 +992,4 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // debug/testing hook
-window.__pdr = { drone, race, gates, input, onPress };
+window.__pdr = { drone, race, gates, input, onPress, get track() { return track; } };

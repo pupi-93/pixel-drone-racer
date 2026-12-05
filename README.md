@@ -30,13 +30,16 @@ Jeder Push auf `main` deployt automatisch über GitHub Actions
 | Pfeil links/rechts | Rollen (seitwärts) |
 | C | Kamera: FPV ↔ Verfolgerkamera |
 | R | Rennen neu starten |
+| G | Ghost an/aus |
 | M | Sound an/aus |
 
 **Handy/Tablet (quer halten):** linke Bildschirmhälfte = Stick für Gas/Yaw, rechte Hälfte = Stick für Pitch/Roll (Stick entsteht dort, wo du den Finger aufsetzt). Buttons CAM und RST oben rechts.
 
 Gamepad (Mode 2): linker Stick Gas/Yaw, rechter Stick Pitch/Roll, Start = Los.
 
-Ziel: 3 Runden durch 12 Gates (das nächste Gate blinkt gelb). Die beste Runde wird lokal gespeichert.
+Ziel: 3 Runden durch 12 Gates (das nächste Gate blinkt gelb). Fliegender Start: Die Rundenzeit läuft ab dem ersten Durchflug durch Gate 1.
+
+**Ghost:** Deine beste Runde wird aufgezeichnet (20 Samples/s) und im Browser gespeichert. In jeder weiteren Runde fliegt sie als halbtransparente, cyanfarbene Drohne mit. An jedem Gate zeigt die Zwischenzeit `-0.31` (grün, schneller) bzw. `+0.42` (rot, langsamer) im Vergleich zum Ghost.
 
 ## Wie geht 3D ohne Polygone?
 
@@ -57,7 +60,7 @@ Alles steckt in `src/main.js` (~650 Zeilen, Vanilla JS, Canvas 2D).
 
 ## Ideen für danach
 
-* Mehrere Strecken / Seeds, Ghost der besten Runde
+* Mehrere Strecken / Seeds
 * Acro-Modus für echte FPV-Steuerung
 * Boost-Ringe, Gegner-Drohnen, Partikel (Staub bei Bodennähe)
 * Touch-Steuerung fürs Handy
