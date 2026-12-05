@@ -411,14 +411,14 @@ const DRONE_SPRITE = [
 const DS_COL = { '#': packHex('#1e1a24'), R: packHex('#e0403a'), K: packHex('#3b3448'), L: packHex('#ff5a5a'), L2: packHex('#5a1a1a'),
   P1: packHex('#cfd6e6'), P2: packHex('#7d8499') };
 
-function drawDroneSprite(sx, sy, roll, time, sc = 2) {
+function drawDroneSprite(sx, sy, roll, time, sc = 2, spin = 1) {
   const ch = DRONE_SPRITE.length, cw = DRONE_SPRITE[0].length;
   const c = Math.cos(roll), s = Math.sin(roll);
   for (let j = 0; j < ch; j++) for (let i = 0; i < cw; i++) {
     const k = DRONE_SPRITE[j][i];
     if (k === '.') continue;
     let col;
-    if (k === 'P') col = ((i + (time * 30 | 0)) & 1) ? DS_COL.P1 : DS_COL.P2;
+    if (k === 'P') col = spin < 0.3 ? (i % 5 === 2 ? DS_COL.P2 : DS_COL['#']) : ((i + (time * 30 * spin | 0)) & 1) ? DS_COL.P1 : DS_COL.P2;
     else if (k === 'L') col = (time * 4 | 0) & 1 ? DS_COL.L : DS_COL.L2;
     else col = DS_COL[k];
     const ox = (i - cw / 2) * sc, oy = (j - ch / 2) * sc;
@@ -496,14 +496,15 @@ function drawHud(cam, drone, race, time) {
     drawTextC('ROTATE YOUR PHONE TO LANDSCAPE', 4, C_YEL);
   }
   if (race.phase === 'title') {
-    ditherRect(0, 40, W, 92, C_PANEL);
+    ditherRect(0, 40, W, 96, C_PANEL);
     drawTextC('PIXEL DRONE RACER', 50, C_YEL, 3);
     drawTextC('NO POLYGONS - JUST PIXELS', 72, C_CYAN);
     drawTextC('W/S UP/DOWN   A/D TURN', 88, C_WHITE);
     drawTextC('ARROWS FLY   C CAMERA', 96, C_WHITE);
     drawTextC('R RESTART  G GHOST  M SOUND  GAMEPAD OK', 104, C_WHITE);
     drawTextC('LEFT STICK: UP/DOWN + TURN   RIGHT STICK: FLY', 111, C_CYAN);
-    if ((time * 2 | 0) & 1) drawTextC(touch.used ? 'TAP TO START' : 'PRESS ANY KEY OR CLICK', 118, C_YEL);
+    drawTextC('T TAKEOFF/LAND  V SPEED  F FLIP  H HEADLESS', 118, C_CYAN);
+    if ((time * 2 | 0) & 1) drawTextC(touch.used ? 'TAP TO START' : 'PRESS ANY KEY OR CLICK', 126, C_YEL);
     return;
   }
 
@@ -531,6 +532,18 @@ function drawHud(cam, drone, race, time) {
       drawText(t, b.x + ((b.w - textW(t)) >> 1), b.y + 3, C_WHITE);
     }
     for (const side of ['L', 'R']) drawStick(side);
+    for (const b of TOY_BTNS) {
+      let t, on = false;
+      if (b.code === 'KeyT') { t = toy.state === 'landed' ? 'TAKEOFF' : 'LAND'; on = toy.state === 'landed' && race.phase === 'race' && ((time * 3 | 0) & 1); }
+      else if (b.code === 'KeyV') t = `SPEED ${toy.speed}`;
+      else if (b.code === 'KeyF') { t = 'FLIP'; on = !!toy.flip; }
+      else { t = toy.headless ? 'HL ON' : 'HEADLS'; on = toy.headless; }
+      ditherRect(b.x, b.y, b.w, b.h, C_PANEL);
+      const bc = on ? C_YEL : C_WHITE;
+      fillRect(b.x, b.y, b.w, 1, bc); fillRect(b.x, b.y + b.h - 1, b.w, 1, bc);
+      fillRect(b.x, b.y, 1, b.h, bc); fillRect(b.x + b.w - 1, b.y, 1, b.h, bc);
+      drawText(t, b.x + ((b.w - textW(t)) >> 1), b.y + 4, on ? C_YEL : C_WHITE);
+    }
   }
 
   // crosshair (fpv)
@@ -573,6 +586,10 @@ function drawHud(cam, drone, race, time) {
   } else if (race.phase === 'race' && race.time < 1) {
     drawTextC('GO!', 60, C_GREEN, 6);
   }
+  if (race.phase === 'race' && toy.state === 'landed' && race.msgT <= 0 && ((time * 2 | 0) & 1))
+    drawTextC(touch.used ? 'TAP TAKEOFF' : 'PRESS T TO TAKE OFF', 84, C_YEL, 2);
+  if (!touch.used && race.phase !== 'title')
+    drawTextC(`SPEED ${toy.speed}${toy.headless ? '  HEADLESS' : ''}`, H - 8, C_WHITE);
   if (race.msgT > 0) drawTextC(race.msg, 100, race.msgCol, 2);
   if (race.phase === 'finished') {
     ditherRect(0, 50, W, 70, C_PANEL);
@@ -637,6 +654,8 @@ const touch = { used: false, sticks: {} };   // pointerId -> {side, ox, oy, x, y
 const STICK_R = 24;                          // in internal pixels
 const STICK_C = { L: [38, H - 38], R: [W - 38, H - 38] };   // fixed joystick bases
 const BTN_CAM = { x: W - 62, y: 16, w: 28, h: 11 }, BTN_RST = { x: W - 31, y: 16, w: 29, h: 11 };
+// toy-remote buttons between the sticks
+const TOY_BTNS = ['KeyT', 'KeyV', 'KeyF', 'KeyH'].map((code, i) => ({ code, x: 80 + i * 41, y: H - 16, w: 38, h: 13 }));
 const inBtn = (b, x, y) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
 function goFullscreen() {
   // Android/desktop: fullscreen + landscape lock; iOS ignores this (use "Add to Home Screen")
@@ -657,6 +676,7 @@ canvas.addEventListener('pointerdown', e => {
   if (race.phase === 'title') { if (touch.used) goFullscreen(); onPress('Enter'); return; }
   if (touch.used && inBtn(BTN_CAM, x, y)) { onPress('KeyC'); return; }
   if (touch.used && inBtn(BTN_RST, x, y)) { onPress('KeyR'); return; }
+  if (touch.used) for (const b of TOY_BTNS) if (inBtn(b, x, y)) { e.preventDefault(); onPress(b.code); return; }
   if (race.phase === 'finished') { onPress('KeyR'); return; }
   if (e.pointerType === 'mouse') return;
   e.preventDefault();
@@ -703,6 +723,12 @@ function readInput() {
     if (ax(2)) input.roll = ax(2);
     if (gp.buttons[9] && gp.buttons[9].pressed && !gp._start) onPress('Enter');
     gp._start = gp.buttons[9] && gp.buttons[9].pressed;
+    gp._b = gp._b || [];
+    ['KeyT', 'KeyF', 'KeyV', 'KeyH'].forEach((code, i) => {   // A takeoff/land, B flip, X speed, Y headless
+      const pr = !!(gp.buttons[i] && gp.buttons[i].pressed);
+      if (pr && !gp._b[i]) onPress(code);
+      gp._b[i] = pr;
+    });
     break;
   }
 }
@@ -747,8 +773,9 @@ const chase = { x: 0, y: 0, z: 0, yaw: 0, dist: null };
 
 function placeAtStart() {
   const g = gates[0];
-  drone.x = wrapP(g.x - g.nx * 35); drone.y = wrapP(g.y - g.ny * 35); drone.z = g.z;
-  drone.vx = drone.vy = drone.vz = 0; drone.pitch = drone.roll = 0;
+  drone.x = wrapP(g.x - g.nx * 35); drone.y = wrapP(g.y - g.ny * 35); drone.z = groundAt(drone.x, drone.y) + 0.8;
+  drone.vx = drone.vy = drone.vz = 0; drone.pitch = drone.roll = 0; drone.flipRoll = 0;
+  toy.state = 'landed'; toy.spin = 0; toy.flip = null; toy.headless = false;
   drone.yaw = Math.atan2(g.ny, g.nx);
   chase.x = drone.x; chase.y = drone.y; chase.z = drone.z; chase.yaw = drone.yaw; chase.dist = null;
 }
@@ -773,6 +800,10 @@ function onPress(code) {
   if (code === 'KeyM') muted = !muted;
   if (code === 'KeyG') { ghostOn = !ghostOn; message(ghostOn ? 'GHOST ON' : 'GHOST OFF', C_CYAN, 0.8); }
   if (code === 'KeyR') { resetRace('countdown'); lastCount = 4; }
+  if (code === 'KeyT') toyTakeoffLand();
+  if (code === 'KeyF') toyFlip();
+  if (code === 'KeyV') toySpeed();
+  if (code === 'KeyH') toyHeadless();
   if (race.phase === 'title' && code !== 'KeyM' && code !== 'KeyC') { resetRace('countdown'); lastCount = 4; }
 }
 
@@ -785,28 +816,103 @@ function groundAt(x, y) { return hmap[((Math.floor(y) & MASK) << SHIFT) | (Math.
 //   right stick up/down = fly forward/back, left/right = fly sideways
 // Sticks command velocities; let go and the drone brakes and hovers in place.
 // The tilt you see is derived from the acceleration, like a real stabilised drone.
-const TOY = { vFwd: 30, vBack: 16, vSide: 20, vUp: 9, yawRate: 2.0, accel: 20, brake: 28 };
+const TOY = { vFwd: 32, vBack: 16, vSide: 20, vUp: 9, yawRate: 2.1, accel: 20, brake: 9, hoverAlt: 3 };
+const SPEED_MODES = [null,
+  { v: 0.45, yaw: 0.7, name: 'SPEED 1 - SLOW' },
+  { v: 0.72, yaw: 0.85, name: 'SPEED 2' },
+  { v: 1.0, yaw: 1.0, name: 'SPEED 3 - FAST' }];
 const expo = v => v * (0.35 + 0.65 * Math.abs(v));
+// toy-remote state: motors, one-key takeoff/landing, speed gear, flip, headless, wind drift
+const toy = { state: 'landed', spin: 0, speed: 2, headless: false, headYaw: 0, flip: null,
+  wind: [0, 0], windTarget: [0, 0], windT: 0, wob: 0 };
+
+const canFly = () => race.phase === 'race' || race.phase === 'finished';
+function toyTakeoffLand() {
+  if (!canFly()) return;
+  if (toy.state === 'landed') { toy.state = 'takeoff'; message('TAKE OFF', C_GREEN, 0.8); beep(520, 0.08); beep(780, 0.14); }
+  else if (toy.state !== 'landing') { toy.state = 'landing'; toy.flip = null; message('LANDING', C_CYAN, 0.8); beep(780, 0.08); beep(520, 0.14); }
+}
+function toySpeed() { toy.speed = toy.speed % 3 + 1; message(SPEED_MODES[toy.speed].name, C_YEL, 0.9); beep(300 + toy.speed * 220, 0.08); }
+function toyFlip() {
+  if (toy.state !== 'flying' || toy.flip) return;
+  if (drone.z - groundAt(drone.x, drone.y) < 3.5) { message('TOO LOW TO FLIP', C_RED, 0.8); return; }
+  toy.flip = { t: 0, dir: input.roll < -0.2 ? -1 : 1 };
+  message('FLIP!', C_YEL, 0.6); beep(900, 0.07); beep(1300, 0.12);
+}
+function toyHeadless() {
+  toy.headless = !toy.headless; toy.headYaw = drone.yaw;
+  message(toy.headless ? 'HEADLESS ON' : 'HEADLESS OFF', C_CYAN, 0.9); beep(toy.headless ? 880 : 440, 0.08);
+}
 
 function updateDrone(dt) {
-  drone.yaw += expo(input.yaw) * TOY.yawRate * dt;
-  const fx = Math.cos(drone.yaw), fy = Math.sin(drone.yaw), rx = -fy, ry = fx;
+  const ground0 = groundAt(drone.x, drone.y) + 0.8;
+  const sm = SPEED_MODES[toy.speed];
+  toy.spin += ((toy.state === 'landed' ? 0 : 1) - toy.spin) * Math.min(1, dt * 3);   // motor spin-up/down
+  toy.wob += dt;
 
-  const p = expo(input.pitch), r = expo(input.roll);
-  const vf = p > 0 ? p * TOY.vFwd : p * TOY.vBack, vs = r * TOY.vSide;
-  const tvx = fx * vf + rx * vs, tvy = fy * vf + ry * vs;
+  // gentle, slowly changing breeze: a toy drone without GPS drifts with it
+  toy.windT -= dt;
+  if (toy.windT <= 0) {
+    toy.windT = 3 + Math.random() * 4;
+    const a = Math.random() * Math.PI * 2, m = 0.3 + Math.random() * 1.0;
+    toy.windTarget = [Math.cos(a) * m, Math.sin(a) * m];
+  }
+  toy.wind[0] += (toy.windTarget[0] - toy.wind[0]) * Math.min(1, dt * 0.5);
+  toy.wind[1] += (toy.windTarget[1] - toy.wind[1]) * Math.min(1, dt * 0.5);
+
+  if (toy.state === 'landed') {
+    drone.vx = drone.vy = drone.vz = 0; drone.z = ground0;
+    drone.pitch *= 0.8; drone.roll *= 0.8; drone.flipRoll = 0;
+    if (input.thr > 0.6 && canFly()) toyTakeoffLand();      // stick up also takes off
+    return [drone.x, drone.y, drone.z];
+  }
+
+  let thr = input.thr, pit = input.pitch, rol = input.roll, yw = input.yaw;
+  const ready = toy.spin > 0.8;
+  if (toy.flip || !ready) { thr = pit = rol = yw = 0; }
+  if (toy.state === 'takeoff') { thr = 0; pit *= 0.3; rol *= 0.3; }
+  if (toy.state === 'landing') { thr = 0; pit *= 0.4; rol *= 0.4; yw *= 0.5; }
+
+  drone.yaw += expo(yw) * TOY.yawRate * sm.yaw * dt;
+  const fx = Math.cos(drone.yaw), fy = Math.sin(drone.yaw), rx = -fy, ry = fx;
+  // headless: right stick is relative to the pilot's heading, not the drone's nose
+  const ref = toy.headless ? toy.headYaw : drone.yaw;
+  const hx = Math.cos(ref), hy = Math.sin(ref), hrx = -hy, hry = hx;
+
+  const p = expo(pit), r = expo(rol);
+  const vf = (p > 0 ? p * TOY.vFwd : p * TOY.vBack) * sm.v, vs = r * TOY.vSide * sm.v;
+  const tvx = hx * vf + hrx * vs + toy.wind[0], tvy = hy * vf + hry * vs + toy.wind[1];
   const active = Math.abs(p) + Math.abs(r) > 0.02;
-  let ax = (tvx - drone.vx) * (active ? 2.2 : 3.2), ay = (tvy - drone.vy) * (active ? 2.2 : 3.2);
+  // stick released: the drone levels out and glides to a stop instead of braking instantly
+  const rate = active ? 2.2 : 1.1;
+  let ax = (tvx - drone.vx) * rate, ay = (tvy - drone.vy) * rate;
   const amax = active ? TOY.accel : TOY.brake, al = Math.hypot(ax, ay);
   if (al > amax) { ax *= amax / al; ay *= amax / al; }
   drone.vx += ax * dt; drone.vy += ay * dt;
-  drone.vz += (expo(input.thr) * TOY.vUp - drone.vz) * Math.min(1, dt * 4);
 
-  // visual tilt: lean into the acceleration + a little into the travel direction
+  let tvz;
+  if (toy.state === 'takeoff') {
+    tvz = ready ? 3.5 : 0;
+    if (drone.z >= ground0 + TOY.hoverAlt) { toy.state = 'flying'; }
+  } else if (toy.state === 'landing') tvz = -2.6;
+  else tvz = expo(thr) * TOY.vUp * (0.6 + 0.4 * sm.v);
+  if (toy.flip) tvz = toy.flip.t < 0.4 ? -3 : 2;
+  drone.vz += (tvz - drone.vz) * Math.min(1, dt * 4);
+
+  // 360° flip
+  if (toy.flip) {
+    toy.flip.t += dt;
+    const f = Math.min(1, toy.flip.t / 0.7);
+    drone.flipRoll = toy.flip.dir * Math.PI * 2 * smooth(f);
+    if (f >= 1) { toy.flip = null; drone.flipRoll = 0; }
+  } else drone.flipRoll = 0;
+
+  // visual tilt: lean into the acceleration + travel direction + a little hover wobble
   const af = ax * fx + ay * fy, as = ax * rx + ay * ry;
   const sf = drone.vx * fx + drone.vy * fy, ss = drone.vx * rx + drone.vy * ry;
-  const tp = clamp(af / G * 0.8 + sf / TOY.vFwd * 0.3, -0.65, 0.65);
-  const tr = clamp(as / G * 0.8 + ss / TOY.vSide * 0.25, -0.65, 0.65);
+  const wob = ready ? 1 : 0;
+  const tp = clamp(af / G * 0.8 + sf / TOY.vFwd * 0.3, -0.65, 0.65) + wob * 0.025 * Math.sin(toy.wob * 7.3);
+  const tr = clamp(as / G * 0.8 + ss / TOY.vSide * 0.25, -0.65, 0.65) + wob * 0.03 * Math.sin(toy.wob * 5.1 + 1);
   const k = Math.min(1, dt * 8);
   drone.pitch += (tp - drone.pitch) * k;
   drone.roll += (tr - drone.roll) * k;
@@ -831,6 +937,9 @@ function updateDrone(dt) {
       drone.z = ground; drone.vz = Math.max(0, drone.vz);
       drone.vx *= 1 - Math.min(1, dt * 3); drone.vy *= 1 - Math.min(1, dt * 3);
     }
+  }
+  if (toy.state === 'landing' && drone.z <= groundAt(drone.x, drone.y) + 0.85) {
+    toy.state = 'landed'; message('LANDED', C_WHITE, 0.8);
   }
   return [px, py, pz];
 }
@@ -972,19 +1081,19 @@ function update(dt, time) {
   } else if (race.phase === 'finished') {
     updateDrone(dt);
   }
-  updateAudio(input.thr, Math.hypot(drone.vx, drone.vy), race.phase === 'race' || race.phase === 'finished');
+  updateAudio(input.thr * toy.spin - (1 - toy.spin) * 0.8, Math.hypot(drone.vx, drone.vy), (race.phase === 'race' || race.phase === 'finished') && toy.spin > 0.05);
 }
 
 function camera(dt) {
   const shake = race.flash > 0 ? race.flash * 0.06 : 0;
   const sh = () => (Math.random() - 0.5) * shake;
   if (race.phase === 'title') {
-    return { x: drone.x, y: drone.y, z: drone.z + 0.3, yaw: drone.yaw, pitch: 0.12, roll: 0 };
+    return { x: drone.x, y: drone.y, z: drone.z + 2.5, yaw: drone.yaw, pitch: 0.12, roll: 0 };
   }
   if (race.cam === 'fpv') {
     // camera fixed to the drone, but softened so the picture stays readable
     return { x: drone.x, y: drone.y, z: drone.z + 0.3, yaw: drone.yaw + sh(),
-      pitch: 0.1 - drone.pitch * 0.3 + sh(), roll: drone.roll * 0.6 + sh() };
+      pitch: 0.1 - drone.pitch * 0.3 + sh(), roll: drone.roll * 0.6 + (drone.flipRoll || 0) + sh() };
   }
   // stable chase camera: level horizon, smooth frame-rate independent follow
   const k = 1 - Math.exp(-dt * 6), kz = 1 - Math.exp(-dt * 8);
@@ -1003,7 +1112,7 @@ function camera(dt) {
   chase.y = wrapP(drone.y + by * chase.dist);
   let gmax = groundAt(chase.x, chase.y);
   for (let a = 0; a < 8; a++) gmax = Math.max(gmax, groundAt(chase.x + Math.cos(a * 0.785) * 3, chase.y + Math.sin(a * 0.785) * 3));
-  const zt = Math.max(drone.z + 3.5 * chase.dist / 11, gmax + 1.8);
+  const zt = Math.max(drone.z + 3.5 * chase.dist / 11 + (toy.state === 'landed' ? 2.5 : 0), gmax + 1.8);
   chase.z += (zt - chase.z) * kz;
   if (chase.z < groundAt(chase.x, chase.y) + 1.2) chase.z = groundAt(chase.x, chase.y) + 1.2;
 
@@ -1029,7 +1138,7 @@ function frame(now) {
   compose(cam.roll);
   if (chaseView) {
     const pr = project(cam, drone.x, drone.y, drone.z);
-    if (pr) { const [sx, sy] = toScreen(pr[0], pr[1], cam.roll); drawDroneSprite(sx, sy, drone.roll * 0.75 - cam.roll, clock, clamp(Math.round(22 / pr[2]), 2, 5)); }
+    if (pr) { const [sx, sy] = toScreen(pr[0], pr[1], cam.roll); drawDroneSprite(sx, sy, drone.roll * 0.75 + (drone.flipRoll || 0) - cam.roll, clock, clamp(Math.round(22 / pr[2]), 2, 5), toy.spin); }
   }
   if (gpos && gpos[2] < 120) {
     const [gx, gy] = toScreen(gpos[0], gpos[1], cam.roll);
@@ -1042,4 +1151,4 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // debug/testing hook
-window.__pdr = { drone, race, gates, input, onPress, get track() { return track; } };
+window.__pdr = { drone, race, gates, input, onPress, toy, get track() { return track; } };

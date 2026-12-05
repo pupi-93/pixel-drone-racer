@@ -22,16 +22,27 @@ Jeder Push auf `main` deployt automatisch über GitHub Actions
 
 ## Steuerung
 
-Wie bei einer Spielzeug-Drohne (Mode 2) mit Höhen- und Positionshaltung:
-Lässt du die Sticks los, bremst die Drohne und schwebt auf der Stelle.
+Wie bei einer Spielzeug-Drohne mit Fernbedienung (Mode 2):
+Die Drohne startet am Boden. Per Knopf abheben, fliegen, landen.
+Lässt du die Sticks los, gleitet die Drohne aus und schwebt. Leichter Wind lässt sie etwas driften.
 
 | | Linker Stick | Rechter Stick |
 |---|---|---|
 | hoch / runter | steigen / sinken | vorwärts / rückwärts fliegen |
 | links / rechts | drehen | seitwärts fliegen |
 
-**Handy/Tablet (quer halten):** Die beiden Joysticks sind unten links und rechts fest eingeblendet.
-Tippst du weiter weg, springt der Stick unter deinen Daumen. Buttons CAM und RST oben rechts.
+**Fernbedienungs-Knöpfe** (wie bei Spielzeug-Drohnen):
+
+| Knopf | Taste | Gamepad | Funktion |
+|---|---|---|---|
+| TAKEOFF / LAND | T | A | Motoren an und auf Schwebehöhe steigen bzw. sanft landen (linker Stick hoch startet auch) |
+| SPEED 1/2/3 | V | X | Geschwindigkeitsstufe langsam / mittel / schnell |
+| FLIP | F | B | 360°-Überschlag (ab ca. 3,5 m Höhe; Richtung über rechten Stick links/rechts) |
+| HEADLESS | H | Y | Rechter Stick steuert aus Pilotensicht, egal wohin die Drohne zeigt |
+
+**Handy/Tablet (quer halten):** Die beiden Joysticks sind unten links und rechts fest eingeblendet,
+die Fernbedienungs-Knöpfe dazwischen. Tippst du weiter weg, springt der Stick unter deinen Daumen.
+Buttons CAM und RST oben rechts.
 
 | Tastatur | Funktion |
 |---|---|
@@ -43,7 +54,7 @@ Tippst du weiter weg, springt der Stick unter deinen Daumen. Buttons CAM und RST
 | G | Ghost an/aus |
 | M | Sound an/aus |
 
-Gamepad: gleiche Belegung (Mode 2), Start = Los.
+Gamepad: gleiche Stick-Belegung (Mode 2), Start = Los.
 
 Ziel: 3 Runden durch 12 Gates (das nächste Gate blinkt gelb). Fliegender Start: Die Rundenzeit läuft ab dem ersten Durchflug durch Gate 1.
 
