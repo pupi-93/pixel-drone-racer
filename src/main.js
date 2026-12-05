@@ -221,6 +221,23 @@ function generateWorld(seed) {
 const canvas = document.getElementById('screen');
 canvas.width = W; canvas.height = H;
 const ctx = canvas.getContext('2d');
+function fitCanvas() {
+  const cs = getComputedStyle(document.body);
+  const vw = window.visualViewport ? window.visualViewport.width : innerWidth;
+  const vh = window.visualViewport ? window.visualViewport.height : innerHeight;
+  const aw = vw - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const ah = vh - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  const scale = Math.max(0.1, Math.min(aw / W, ah / H));
+  // integer scale when there is room for it: crisper pixels
+  const s = scale >= 2 && scale % 1 < 0.15 ? Math.floor(scale) : scale;
+  canvas.style.width = Math.floor(W * s) + 'px';
+  canvas.style.height = Math.floor(H * s) + 'px';
+}
+fitCanvas();
+addEventListener('resize', fitCanvas);
+addEventListener('orientationchange', () => setTimeout(fitCanvas, 200));
+if (window.visualViewport) visualViewport.addEventListener('resize', fitCanvas);
+document.addEventListener('fullscreenchange', () => setTimeout(fitCanvas, 100));
 const img = ctx.createImageData(W, H);
 const buf = new Uint32Array(img.data.buffer);
 const depth = new Float32Array(W * H);
@@ -504,7 +521,7 @@ function drawHud(cam, drone, race, time) {
 
   // touch controls
   if (touch.used) {
-    for (const [b, t] of [[BTN_CAM, 'CAM'], [BTN_RST, 'RST']]) {
+    for (const [b, t] of [[BTN_CAM, race.cam === 'fpv' ? 'FPV' : 'CAM'], [BTN_RST, 'RST']]) {
       ditherRect(b.x, b.y, b.w, b.h, C_PANEL);
       drawText(t, b.x + ((b.w - textW(t)) >> 1), b.y + 3, C_WHITE);
     }
@@ -682,10 +699,11 @@ function beep(freq, dur = 0.12, vol = 0.08) {
 // ============================================================ game state
 const drone = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, roll: 0 };
 const race = {
-  phase: 'title', cam: 'fpv', countdown: 3, time: 0, lap: 1, lapStart: 0, best: null,
+  phase: 'title', cam: 'chase', countdown: 3, time: 0, lap: 1, lapStart: 0, best: null,
   nextGate: 0, passed: new Set(), passedCount: 0, crashes: 0, flash: 0, msg: '', msgT: 0, msgCol: 0,
 };
 try { const b = parseFloat(localStorage.getItem('pdr-best')); if (b > 0) race.best = b; } catch (e) { /* ignore */ }
+try { const c = localStorage.getItem('pdr-cam'); if (c === 'fpv' || c === 'chase') race.cam = c; } catch (e) { /* ignore */ }
 const chase = { x: 0, y: 0, z: 0, yaw: 0 };
 
 function placeAtStart() {
@@ -706,7 +724,11 @@ let lastCount = 4;
 function onPress(code) {
   initAudio();
   if (audio && audio.ac.state === 'suspended') audio.ac.resume();
-  if (code === 'KeyC') race.cam = race.cam === 'fpv' ? 'chase' : 'fpv';
+  if (code === 'KeyC') {
+    race.cam = race.cam === 'fpv' ? 'chase' : 'fpv';
+    try { localStorage.setItem('pdr-cam', race.cam); } catch (e) { /* ignore */ }
+    message(race.cam === 'fpv' ? 'FPV CAM' : 'CHASE CAM', C_CYAN, 0.8);
+  }
   if (code === 'KeyM') muted = !muted;
   if (code === 'KeyR') { resetRace('countdown'); lastCount = 4; }
   if (race.phase === 'title' && code !== 'KeyM' && code !== 'KeyC') { resetRace('countdown'); lastCount = 4; }
@@ -806,20 +828,26 @@ function update(dt, time) {
   updateAudio(input.thr, Math.hypot(drone.vx, drone.vy), race.phase === 'race' || race.phase === 'finished');
 }
 
-function camera(time) {
-  const shake = race.flash > 0 ? race.flash * 0.08 : 0;
+function camera(dt) {
+  const shake = race.flash > 0 ? race.flash * 0.06 : 0;
   const sh = () => (Math.random() - 0.5) * shake;
-  if (race.cam === 'fpv' || race.phase === 'title') {
-    return { x: drone.x, y: drone.y, z: drone.z + 0.3, yaw: drone.yaw + sh(), pitch: 0.12 - drone.pitch * 0.35 + sh(), roll: drone.roll * 0.8 + sh() };
+  if (race.phase === 'title') {
+    return { x: drone.x, y: drone.y, z: drone.z + 0.3, yaw: drone.yaw, pitch: 0.12, roll: 0 };
   }
-  // smooth chase camera
+  if (race.cam === 'fpv') {
+    // camera fixed to the drone, but softened so the picture stays readable
+    return { x: drone.x, y: drone.y, z: drone.z + 0.3, yaw: drone.yaw + sh(),
+      pitch: 0.1 - drone.pitch * 0.3 + sh(), roll: drone.roll * 0.6 + sh() };
+  }
+  // stable chase camera: level horizon, smooth frame-rate independent follow
+  const k = 1 - Math.exp(-dt * 6), kz = 1 - Math.exp(-dt * 8);
   let dy = drone.yaw - chase.yaw;
   dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-  chase.yaw += dy * 0.12;
-  const cx = wrapP(drone.x - Math.cos(chase.yaw) * 11), cy = wrapP(drone.y - Math.sin(chase.yaw) * 11);
-  chase.x = cx; chase.y = cy;
-  chase.z += (Math.max(drone.z + 3.5, groundAt(cx, cy) + 2) - chase.z) * 0.2;
-  return { x: chase.x, y: chase.y, z: chase.z, yaw: chase.yaw + sh(), pitch: -0.12 + sh(), roll: drone.roll * 0.25 + sh() };
+  chase.yaw += dy * k;
+  chase.x = wrapP(drone.x - Math.cos(chase.yaw) * 11);
+  chase.y = wrapP(drone.y - Math.sin(chase.yaw) * 11);
+  chase.z += (Math.max(drone.z + 3.5, groundAt(chase.x, chase.y) + 2) - chase.z) * kz;
+  return { x: chase.x, y: chase.y, z: chase.z, yaw: chase.yaw + sh(), pitch: -0.12 + sh(), roll: sh() };
 }
 
 // ============================================================ main loop
@@ -831,7 +859,7 @@ function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now; clock += dt;
   update(dt, clock);
-  const cam = camera(clock);
+  const cam = camera(dt);
   setRenderSize(cam.roll);
   render(cam);
   drawGates(cam, race, clock);
